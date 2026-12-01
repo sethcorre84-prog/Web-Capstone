@@ -5,3 +5,5 @@ gmail-app-password.txt
 
 # Firebase CLI debug output (written on every deploy).
 firebase-debug.log
+
+.claude/settings.local.json

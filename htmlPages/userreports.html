@@ -2167,6 +2167,7 @@
 
 <script type="module">
   import { openExportMenu } from '../jsPages/export-table.js';
+  import { loadLetterhead, LETTERHEAD_RATIO, EXCEL_PRINT_HEADER } from '../jsPages/letterhead.js';
   import { pageList, pageGap, PAGE_GAP } from '../jsPages/pagination.js';
   import { auth, db } from '../jsPages/firebase-config.js';
   import { escapeHtml, normalizeText } from '../jsPages/utils.js';
@@ -3482,12 +3483,21 @@
       pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 } }
     });
     sheet.columns = widths.map((width) => ({ width }));
+    // Row 1 holds the City Administrator letterhead picture; the rest of the
+    // sheet sits below it.
+    const letterheadId = letterheadIds.get(workbook);
+    if (letterheadId !== undefined) {
+      const size = { width: 600, height: Math.round(600 / LETTERHEAD_RATIO) };
+      sheet.getRow(1).height = size.height * 0.75 + 8;
+      sheet.addImage(letterheadId, { tl: { col: 1, row: 0 }, ext: size });
+      sheet.headerFooter.oddHeader = EXCEL_PRINT_HEADER;
+    }
     return sheet;
   };
+  const letterheadIds = new WeakMap(); // workbook → its letterhead image id
 
   // Green banner + a light strip with the period, merged across the sheet.
   const addBanner = (sheet, fromCol, toCol, title, period) => {
-    sheet.getRow(1).height = 10;
     sheet.mergeCells(2, fromCol, 2, toCol);
     const banner = sheet.getCell(2, fromCol);
     banner.value = title;
@@ -3668,6 +3678,8 @@
       const workbook = new ExcelJS.Workbook();
       workbook.creator = 'PeakPath Admin';
       workbook.created = new Date();
+      const { dataUrl: letterhead } = await loadLetterhead();
+      letterheadIds.set(workbook, workbook.addImage({ base64: letterhead, extension: 'png' }));
 
       /* ----- Overview: all three charts on one page ----- */
       // A: margin | B–I: four tiles of two columns | J: margin
@@ -3755,19 +3767,23 @@
       const period = `${periodSelect.selectedOptions[0].textContent} (${rangeLabel(range)})`;
       const total = reports.length;
       const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+      // City Administrator letterhead across the top, then the title.
+      const { dataUrl: letterhead } = await loadLetterhead();
+      pdf.addImage(letterhead, 'PNG', (pdf.internal.pageSize.getWidth() - 142) / 2, 6, 142, 142 / LETTERHEAD_RATIO);
       pdf.setFontSize(16);
       pdf.setTextColor(31, 107, 57);
-      pdf.text('PeakPath - User Reports Overview', 14, 16);
+      pdf.text('PeakPath - User Reports Overview', 14, 40);
       pdf.setFontSize(10);
       pdf.setTextColor(90);
-      pdf.text(`${period} | Total reports: ${total}`, 14, 23);
+      pdf.text(`${period} | Total reports: ${total}`, 14, 46);
       const donutSize = { width: 520, height: 280 };
       const typeChart = drawDonutChart({ ...donutSize, title: 'Reports by Type', subtitle: period, segments: typeSegments(reports), total });
       const statusChart = drawDonutChart({ ...donutSize, title: 'Report Status Distribution', subtitle: period, segments: statusSegments(reports), total });
       const timeChart = drawLineChart({ width: 1040, height: 340, title: 'Reports Over Time', subtitle: period, buckets: timeBuckets(reports, range) });
-      pdf.addImage(typeChart.toDataURL('image/png'), 'PNG', 14, 30, 132, 71);
-      pdf.addImage(statusChart.toDataURL('image/png'), 'PNG', 151, 30, 132, 71);
-      pdf.addImage(timeChart.toDataURL('image/png'), 'PNG', 14, 107, 269, 88);
+      // Smaller than before so the letterhead and all three charts fit one page.
+      pdf.addImage(typeChart.toDataURL('image/png'), 'PNG', 14, 50, 115, 62);
+      pdf.addImage(statusChart.toDataURL('image/png'), 'PNG', 168, 50, 115, 62);
+      pdf.addImage(timeChart.toDataURL('image/png'), 'PNG', 21.5, 116, 254, 83);
       pdf.save(`PeakPath-User-Reports-Overview-${new Date().toISOString().slice(0, 10)}.pdf`);
       showToast('Charts exported to PDF.', 'success');
     } finally {

@@ -1146,7 +1146,15 @@
         body.printing-plan .plan-item {
             break-inside: avoid;
         }
+        /* The City Administrator letterhead heads the printed plan. */
+        body.printing-plan .plan-letterhead {
+            display: block;
+            width: 100%;
+            max-width: 680px;
+            margin: 0 auto 14px;
+        }
     }
+    .plan-letterhead { display: none; }
     /* ---- Live data states ---- */
     .empty-state {
         padding: 12px 0;
@@ -1521,6 +1529,70 @@
         background: var(--accent-light);
         color: var(--accent-dark);
     }
+    /* Descriptive period filter: a filter button opening a month picker. */
+    .period-filter { position: relative; }
+    .period-filter-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--card-bg);
+        color: var(--text-secondary);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        padding: 7px 11px;
+        cursor: pointer;
+    }
+    .period-filter-btn .fa-filter { color: var(--accent-dark); }
+    .period-filter-btn:hover,
+    .period-filter-btn[aria-expanded="true"] { background: var(--accent-light); color: var(--accent-dark); }
+    .period-caret { font-size: 9px; transition: transform .15s; }
+    .period-filter-btn[aria-expanded="true"] .period-caret { transform: rotate(180deg); }
+    .period-menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 6px);
+        z-index: 40;
+        width: 264px;
+        max-height: 360px;
+        overflow-y: auto;
+        padding: 10px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--card-bg);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, .14);
+    }
+    .period-menu[hidden] { display: none; }
+    .period-menu button {
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text-secondary);
+        font: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .period-menu button:hover:not(:disabled) { background: var(--accent-light); color: var(--accent-dark); }
+    .period-menu button[aria-pressed="true"] { background: var(--accent-light); color: var(--accent-dark); border-color: var(--accent); }
+    .period-menu button:disabled { opacity: .35; cursor: default; }
+    .period-this-month { width: 100%; padding: 8px 10px; text-align: left; }
+    .period-year {
+        margin: 10px 2px 6px;
+        color: var(--text-muted);
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: .04em;
+        text-transform: uppercase;
+    }
+    .period-months { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .period-months button { padding: 6px 0; }
+    .period-years { grid-template-columns: repeat(3, 1fr); }
+    .period-mode { display: flex; margin-bottom: 8px; }
+    .period-mode button { flex: 1; border-radius: 0; }
+    .period-mode button[aria-pressed="true"] { border-color: transparent; }
     .kpi-row {
         display: grid;
         grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -2064,10 +2136,13 @@
     <div class="panel" id="descriptiveEngagement" aria-labelledby="descriptiveTitle" style="margin-bottom:16px;">
       <div class="panel-head">
         <div class="panel-title" id="descriptiveTitle">Descriptive Analytics</div>
-        <div class="segmented" role="group" aria-label="Reporting period">
-          <button type="button" data-period="7" aria-pressed="false">7 days</button>
-          <button type="button" data-period="30" aria-pressed="true">30 days</button>
-          <button type="button" data-period="90" aria-pressed="false">90 days</button>
+        <div class="period-filter">
+          <button type="button" class="period-filter-btn" id="periodFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="periodMenu" title="Filter by month">
+            <i class="fa-solid fa-filter" aria-hidden="true"></i>
+            <span id="periodFilterLabel">This month</span>
+            <i class="fa-solid fa-chevron-down period-caret" aria-hidden="true"></i>
+          </button>
+          <div class="period-menu" id="periodMenu" role="dialog" aria-label="Reporting period" hidden></div>
         </div>
       </div>
       <p class="de-note">Everything below follows the selected period, hiking included.</p>
@@ -2264,9 +2339,40 @@
 
   /* How far back the statistics (base rates, response times, recurrence) look. */
   const HISTORY_DAYS = 90;
-  /* Periods offered by the descriptive filter; the middle one is the default. */
-  const PERIOD_OPTIONS = [7, 30, 90];
-  let periodDays = 30;
+  /* The descriptive filter: one calendar month (Philippine time). "This
+     month" is the default; any month of any year with records can be picked. */
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const manilaYearMonth = (date = new Date()) => {
+    const [year, month] = date.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' }).split('-').map(Number);
+    return { year, month };
+  };
+  const monthStartOf = (year, month) => new Date(`${year}-${String(month).padStart(2, '0')}-01T00:00:00+08:00`);
+  const monthPeriod = (year, month) => {
+    const now = manilaYearMonth();
+    const current = year === now.year && month === now.month;
+    const name = `${MONTH_NAMES[month - 1]} ${year}`;
+    return {
+      kind: 'month', year, month, name, current,
+      start: monthStartOf(year, month),
+      end: month === 12 ? monthStartOf(year + 1, 1) : monthStartOf(year, month + 1), // exclusive
+      label: current ? 'This month' : name,   // badges and the filter button
+      phrase: current ? 'this month' : name   // inside sentences
+    };
+  };
+  /* A whole calendar year (Philippine time), for the Yearly view. */
+  const yearPeriod = (year) => {
+    const current = year === manilaYearMonth().year;
+    return {
+      kind: 'year', year, month: null, name: String(year), current,
+      start: monthStartOf(year, 1),
+      end: monthStartOf(year + 1, 1), // exclusive
+      label: current ? 'This year' : `Year ${year}`,
+      phrase: current ? 'this year' : String(year)
+    };
+  };
+  const previousPeriod = (p) => (p.kind === 'year' ? yearPeriod(p.year - 1)
+    : p.month === 1 ? monthPeriod(p.year - 1, 12) : monthPeriod(p.year, p.month - 1));
+  let period = (() => { const { year, month } = manilaYearMonth(); return monthPeriod(year, month); })();
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -2631,7 +2737,7 @@
   /* ---------------- Descriptive ---------------- */
 
   // The date A&A.html dates an advisory by; a scheduled one dated ahead is
-  // not counted until that day comes (inWindow ignores future dates).
+  // not counted until that day comes (inPeriod ignores future dates).
   const advisoryDate = (advisory) =>
     toDate(advisory?.effectiveDate) || toDate(advisory?.publishedAt) || toDate(advisory?.createdAt);
   const emergencyDate = (item) =>
@@ -2639,11 +2745,11 @@
   const accountDate = (user) =>
     toDate(user?.createdAt) || toDate(user?.memberSince) || toDate(user?.registeredAt) || toDate(user?.joinedAt);
 
-  /* True when `date` falls in the window that ended `offsetDays` ago. */
-  const inWindow = (date, days, offsetDays = 0) => {
-    const age = daysSince(date);
-    return age !== null && age >= offsetDays && age < offsetDays + days;
-  };
+  /* True when `date` falls in the month `p` (the selected one by default),
+     and not in the future. */
+  const inPeriod = (date, p = period) => Boolean(date)
+    && date.getTime() >= p.start.getTime()
+    && date.getTime() < Math.min(p.end.getTime(), Date.now());
 
   const countBy = (items, keyOf) => {
     const counts = new Map();
@@ -2672,12 +2778,12 @@
     return location;
   };
 
-  /* Everything the descriptive panel shows, for the selected period and the
-     one before it (so each number can be compared). */
+  /* Everything the descriptive panel shows, for the selected month and the
+     month before it (so each number can be compared). */
   const describe = () => {
     const reports = state.hazards || [];
-    const submitted = reports.filter((report) => inWindow(reportDate(report), periodDays));
-    const previous = reports.filter((report) => inWindow(reportDate(report), periodDays, periodDays));
+    const submitted = reports.filter((report) => inPeriod(reportDate(report)));
+    const previous = reports.filter((report) => inPeriod(reportDate(report), previousPeriod(period)));
 
     const isReviewed = (report) => reportStatusOf(report) !== 'pending';
     const isAccepted = (report) => ['verified', 'resolved'].includes(reportStatusOf(report));
@@ -2699,7 +2805,7 @@
       })
       .filter((hours) => hours !== null);
 
-    const resolved = reports.filter((report) => inWindow(toDate(report.resolvedAt), periodDays));
+    const resolved = reports.filter((report) => inPeriod(toDate(report.resolvedAt)));
 
     const resolutionHours = resolved
       .map((report) => {
@@ -2726,9 +2832,9 @@
       byType: countBy(verified, (report) => normalizeText(report.hazardType || report.type) || 'Unspecified'),
       byStatus: countBy(submitted, reportStatusOf),
       byTrail: countBy(verified.filter((report) => reportTrailLabel(report) !== 'Not specified'), reportTrailLabel),
-      advisories: (state.advisories || []).filter((item) => inWindow(advisoryDate(item), periodDays)).length,
-      emergencies: (state.emergencies || []).filter((item) => inWindow(emergencyDate(item), periodDays)).length,
-      newAccounts: hikers().filter((user) => inWindow(accountDate(user), periodDays)).length
+      advisories: (state.advisories || []).filter((item) => inPeriod(advisoryDate(item))).length,
+      emergencies: (state.emergencies || []).filter((item) => inPeriod(emergencyDate(item))).length,
+      newAccounts: hikers().filter((user) => inPeriod(accountDate(user))).length
     };
   };
 
@@ -3006,10 +3112,10 @@
       root: document.getElementById('descriptiveEngagement'),
       users: state.users === null ? null : hikers(),
       trails: state.trails,
-      // The hiking metrics follow the selected period, like everything else.
+      // The hiking metrics follow the selected month, like everything else.
       sessions: state.hikeSessions,
       knownTrails: state.allTrails,
-      days: periodDays,
+      range: period,
       errors: state.errors
     });
     if (state.hazards === null) return;
@@ -3090,19 +3196,19 @@
       const shown = names.slice(0, count).join(', ');
       return names.length > count ? `${shown} +${names.length - count} more` : shown;
     };
-    const periodAdvisories = (state.advisories || []).filter((item) => inWindow(advisoryDate(item), periodDays));
-    const periodEmergencies = (state.emergencies || []).filter((item) => inWindow(emergencyDate(item), periodDays));
+    const periodAdvisories = (state.advisories || []).filter((item) => inPeriod(advisoryDate(item)));
+    const periodEmergencies = (state.emergencies || []).filter((item) => inPeriod(emergencyDate(item)));
     const closedList = closedTrails();
     const activityTips = {
       advisories: {
-        title: `Advisories · last ${periodDays} days`,
+        title: `Advisories · ${period.label}`,
         lines: [
           `${periodAdvisories.length} published · ${activeAdvisories().length} active now`,
           periodAdvisories.length ? listOf(periodAdvisories.map((item) => normalizeText(item.title || item.subject) || 'Untitled advisory'), 3) : ''
         ]
       },
       emergencies: {
-        title: `Emergency alerts · last ${periodDays} days`,
+        title: `Emergency alerts · ${period.label}`,
         lines: [
           `${periodEmergencies.length} logged · ${activeEmergencies().length} still open`,
           periodEmergencies.length ? `Status: ${topOf(periodEmergencies, (item) => capitalise(normalizeText(item.status) || 'unknown'), 4)}` : ''
@@ -3110,11 +3216,11 @@
       },
       users: {
         title: 'Registered hiker accounts',
-        lines: [`${hikers().length} in all · ${data.newAccounts} new in the last ${periodDays} days`]
+        lines: [`${hikers().length} in all · ${data.newAccounts} new in ${period.phrase}`]
       },
       guides: {
         title: 'Registered guide accounts',
-        lines: [`${guides().length} in all · ${guides().filter((user) => inWindow(accountDate(user), periodDays)).length} new in the last ${periodDays} days`]
+        lines: [`${guides().length} in all · ${guides().filter((user) => inPeriod(accountDate(user))).length} new in ${period.phrase}`]
       },
       rain: {
         title: 'Rainfall, last 3 days',
@@ -3141,9 +3247,9 @@
     if (data.submitted.length) {
       const change = data.submitted.length - data.previous.length;
       summary.push(
-        `${data.submitted.length} hazard report${data.submitted.length === 1 ? '' : 's'} came in over the last ${periodDays} days` +
+        `${data.submitted.length} hazard report${data.submitted.length === 1 ? '' : 's'} came in ${period.current ? `so far ${period.phrase}` : `in ${period.name}`}` +
         (data.previous.length
-          ? `, ${change === 0 ? 'the same as' : `${Math.abs(change)} ${change > 0 ? 'more than' : 'fewer than'}`} the ${periodDays} days before.`
+          ? `, ${change === 0 ? 'the same as' : `${Math.abs(change)} ${change > 0 ? 'more than' : 'fewer than'}`} in ${previousPeriod(period).name}.`
           : '.')
       );
       if (data.byType.length) {
@@ -3162,10 +3268,10 @@
         summary.push(`Resolved hazards took a median of ${formatDuration(data.medianResolutionHours)} from report to resolution.`);
       }
     } else {
-      summary.push(`No hazard reports were submitted in the last ${periodDays} days.`);
+      summary.push(`No hazard reports were submitted in ${period.phrase}.`);
       const allReports = (state.hazards || []).length;
       summary.push(allReports
-        ? `${allReports} report${allReports === 1 ? '' : 's'} ${allReports === 1 ? 'exists' : 'exist'} in total — widen the period to see them.`
+        ? `${allReports} report${allReports === 1 ? '' : 's'} ${allReports === 1 ? 'exists' : 'exist'} in total — pick another month in the filter to see them.`
         : 'No hazard reports have been recorded yet.');
     }
     setText('descriptiveSummary', summary.join(' '));
@@ -3969,6 +4075,7 @@
     backdrop.className = 'plan-backdrop';
     backdrop.innerHTML = `
       <div class="plan-modal" role="dialog" aria-modal="true" aria-labelledby="planTitle" aria-describedby="planSubtitle">
+        <img class="plan-letterhead" src="../assets/images/backup-header.png" alt="Office of the City Administrator, City Government of Sto. Tomas, Batangas">
         <div class="plan-head">
           <div>
             <h3 id="planTitle">Action Plan</h3>
@@ -4493,18 +4600,91 @@
     renderAll();
   };
 
-  /* The period filter redraws the descriptive panel only — the predictive and
-     prescriptive models always run on their own fixed windows. */
-  document.querySelectorAll('.segmented [data-period]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const chosen = Number(button.dataset.period);
-      if (!PERIOD_OPTIONS.includes(chosen) || chosen === periodDays) return;
-      periodDays = chosen;
-      document.querySelectorAll('.segmented [data-period]').forEach((other) => {
-        other.setAttribute('aria-pressed', String(Number(other.dataset.period) === periodDays));
-      });
-      renderDescriptive();
-    });
+  /* The month filter redraws the descriptive panel only — the predictive and
+     prescriptive models always run on their own fixed windows. It offers
+     "This month" and every month of each year from the first record (hikes,
+     accounts, reports) to now; future months are greyed out. */
+  const periodButton = document.getElementById('periodFilterBtn');
+  const periodMenu = document.getElementById('periodMenu');
+  const firstRecordYear = () => {
+    const years = [];
+    (state.hikeSessions || []).forEach((s) => { const d = toDate(s.startedAt); if (d) years.push(d.getFullYear()); });
+    (state.users === null ? [] : hikers()).forEach((u) => { const d = accountDate(u); if (d) years.push(d.getFullYear()); });
+    (state.hazards || []).forEach((r) => { const d = reportDate(r); if (d) years.push(d.getFullYear()); });
+    const now = manilaYearMonth().year;
+    return years.length ? Math.min(now, years.reduce((a, b) => Math.min(a, b))) : now;
+  };
+  /* Which list the menu shows: monthly or yearly. Switching only changes the
+     list; the period changes when a month or year is picked. */
+  let menuMode = period.kind;
+  const buildPeriodMenu = () => {
+    const now = manilaYearMonth();
+    const menuFirstYear = firstRecordYear();
+    const pressed = (year, month) => String(period.kind === 'month' && period.year === year && period.month === month);
+    const yearPressed = (year) => String(period.kind === 'year' && period.year === year);
+    let html = `<div class="segmented period-mode" role="group" aria-label="View by">
+      <button type="button" data-mode="month" aria-pressed="${menuMode === 'month'}"><i class="fa-solid fa-calendar-days" aria-hidden="true"></i> Monthly</button>
+      <button type="button" data-mode="year" aria-pressed="${menuMode === 'year'}"><i class="fa-solid fa-calendar" aria-hidden="true"></i> Yearly</button>
+    </div>`;
+    if (menuMode === 'year') {
+      html += `<button type="button" class="period-this-month" data-kind="year" data-year="${now.year}" aria-pressed="${yearPressed(now.year)}">
+        <i class="fa-solid fa-calendar-day" aria-hidden="true"></i> This year (${now.year})</button>
+        <div class="period-year">Whole year</div><div class="period-months period-years" role="group" aria-label="Years">`;
+      for (let year = now.year; year >= menuFirstYear; year -= 1) {
+        html += `<button type="button" data-kind="year" data-year="${year}" aria-pressed="${yearPressed(year)}">${year}</button>`;
+      }
+      periodMenu.innerHTML = `${html}</div>`;
+      return;
+    }
+    html += `<button type="button" class="period-this-month" data-kind="month" data-year="${now.year}" data-month="${now.month}" aria-pressed="${pressed(now.year, now.month)}">
+      <i class="fa-solid fa-calendar-day" aria-hidden="true"></i> This month (${MONTH_NAMES[now.month - 1]} ${now.year})</button>`;
+    for (let year = now.year; year >= menuFirstYear; year -= 1) {
+      html += `<div class="period-year">${year}</div><div class="period-months" role="group" aria-label="${year}">`;
+      for (let month = 1; month <= 12; month += 1) {
+        const future = year > now.year || (year === now.year && month > now.month);
+        html += `<button type="button" data-kind="month" data-year="${year}" data-month="${month}" aria-pressed="${pressed(year, month)}"
+          aria-label="${MONTH_NAMES[month - 1]} ${year}"${future ? ' disabled' : ''}>${MONTH_NAMES[month - 1].slice(0, 3)}</button>`;
+      }
+      html += '</div>';
+    }
+    periodMenu.innerHTML = html;
+  };
+  const setPeriodMenuOpen = (open) => {
+    if (open) { menuMode = period.kind; buildPeriodMenu(); }
+    periodMenu.hidden = !open;
+    periodButton.setAttribute('aria-expanded', String(open));
+    if (open) (periodMenu.querySelector('[aria-pressed="true"]') || periodMenu.querySelector('button'))?.focus();
+  };
+  periodButton.addEventListener('click', () => setPeriodMenuOpen(periodMenu.hidden));
+  periodMenu.addEventListener('click', (event) => {
+    // A click inside the menu never counts as "outside" (the menu is redrawn,
+    // so the clicked button may already be detached when the page sees it).
+    event.stopPropagation();
+    const mode = event.target.closest('button[data-mode]');
+    if (mode) {
+      if (mode.dataset.mode !== menuMode) {
+        menuMode = mode.dataset.mode;
+        buildPeriodMenu();
+        periodMenu.querySelector(`[data-mode="${menuMode}"]`)?.focus();
+      }
+      return;
+    }
+    const choice = event.target.closest('button[data-kind]');
+    if (!choice || choice.disabled) return;
+    period = choice.dataset.kind === 'year'
+      ? yearPeriod(Number(choice.dataset.year))
+      : monthPeriod(Number(choice.dataset.year), Number(choice.dataset.month));
+    document.getElementById('periodFilterLabel').textContent = period.label;
+    periodButton.title = `Filter by month or year · showing ${period.name}`;
+    setPeriodMenuOpen(false);
+    periodButton.focus();
+    renderDescriptive();
+  });
+  document.addEventListener('click', (event) => {
+    if (!periodMenu.hidden && !event.target.closest('.period-filter')) setPeriodMenuOpen(false);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !periodMenu.hidden) { setPeriodMenuOpen(false); periodButton.focus(); }
   });
 
   renderAll();

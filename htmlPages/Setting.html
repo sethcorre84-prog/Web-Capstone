@@ -1830,6 +1830,7 @@
   import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js';
   import { DATE_FORMATS, TIME_FORMATS, formatPortalDate, formatPortalDateTime, getDateTimePrefs, previewDateTime, saveDateTimePrefs } from '../jsPages/datetime-prefs.js';
   import { openExportMenu } from '../jsPages/export-table.js';
+  import { loadLetterhead, LETTERHEAD_LINES, LETTERHEAD_RATIO, EXCEL_PRINT_HEADER } from '../jsPages/letterhead.js';
   import { endOtherSessions, endSession, listSessions } from '../jsPages/admin-sessions.js';
   import { checkTwoFactor, confirmNewPhone, disableTwoFactor, enableTwoFactor, explain as explainSmsError, toE164 } from '../jsPages/two-factor.js';
   import { getApps, initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
@@ -4603,7 +4604,7 @@
       </div>
       <div class="rm-add">
         <div class="rm-add-title">Download a backup</div>
-        <p class="rm-muted" style="margin:0 0 10px">Every record above, dated today. Keep it somewhere safe: it includes users' personal details.${last ? ` Last downloaded on this browser: ${escapeHTML(formatPortalDateTime(new Date(last.at)))} (${Number(last.records).toLocaleString()} records, ${escapeHTML(String(last.format || 'json').toUpperCase())}).` : ''}</p>
+        <p class="rm-muted" style="margin:0 0 10px">Every record above, dated today. Keep it somewhere safe: it includes users' personal details.${last ? ` Last downloaded on this browser: ${escapeHTML(formatPortalDateTime(new Date(last.at)))} (${Number(last.records).toLocaleString()} records, ${escapeHTML(({ json: 'JSON', excel: 'Excel', csv: 'separate files' })[last.format] || 'JSON')}).` : ''}</p>
         ${allowed ? `
           <div class="backup-formats">
             <button type="button" class="backup-format" data-backup-format="json">
@@ -4615,8 +4616,8 @@
               <span><strong>Excel</strong><small>Readable: one sheet per collection, one row per record.</small></span>
             </button>
             <button type="button" class="backup-format" data-backup-format="csv">
-              <i class="fa-solid fa-file-csv" aria-hidden="true"></i>
-              <span><strong>CSV</strong><small>One file per collection, together in a .zip.</small></span>
+              <i class="fa-solid fa-file-zipper" aria-hidden="true"></i>
+              <span><strong>Separate files</strong><small>One Excel file per collection, each with the office header, together in a .zip.</small></span>
             </button>
           </div>
           <p class="rm-muted" style="margin:8px 0 0">Excel and CSV turn lists and nested details (e.g. a trail's checkpoints) into text, so only JSON keeps the data whole.</p>`
@@ -4743,13 +4744,12 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  /* Text a spreadsheet would run as a formula (a hiker's name or report
-     starting with =, +, - or @) gets a leading ' so Excel shows it as
-     text; plain numbers such as -5 are left alone. */
-  const csvEscape = (raw) => {
-    const value = /^[=+@\t\r]|^-(?!\d+(\.\d+)?$)/.test(raw) ? `'${raw}` : raw;
-    return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-  };
+
+  /* The office letterhead every backup carries: the image on the Excel cover
+     sheet and inside the CSV zip, the same words in the JSON and README. */
+  const BACKUP_LETTERHEAD = LETTERHEAD_LINES;
+  const LETTERHEAD_SIZE = { width: 600, height: Math.round(600 / LETTERHEAD_RATIO) };
+  const loadLetterheadImage = async () => (await loadLetterhead()).dataUrl;
 
   async function downloadBackup(format, box) {
     const buttons = box.querySelectorAll('[data-backup-format]');
@@ -4768,6 +4768,7 @@
 
       if (format === 'json') {
         const file = {
+          letterhead: BACKUP_LETTERHEAD,
           app: 'PeakPath Admin Portal',
           exportedAt: exportedAt.toISOString(),
           exportedBy: auth.currentUser?.email || auth.currentUser?.uid || null,
@@ -4785,6 +4786,12 @@
         // A cover sheet: what this file is, and how many records each sheet has.
         const cover = book.addWorksheet('Backup');
         cover.columns = [{ width: 32 }, { width: 22 }, { width: 12 }];
+        // Letterhead picture across the top row of every sheet.
+        const letterhead = book.addImage({ base64: await loadLetterheadImage(), extension: 'png' });
+        cover.addRow([]).height = LETTERHEAD_SIZE.height * 0.75 + 4;
+        cover.addImage(letterhead, { tl: { col: 0, row: 0 }, ext: LETTERHEAD_SIZE });
+        cover.headerFooter.oddHeader = EXCEL_PRINT_HEADER;
+        cover.addRow([]);
         cover.addRow(['PeakPath backup']).font = { bold: true, size: 14 };
         cover.addRow([`Exported ${formatPortalDateTime(exportedAt)} by ${auth.currentUser?.email || 'an admin'}`]);
         cover.addRow([]);
@@ -4795,10 +4802,15 @@
 
         for (const [name, rows] of Object.entries(data)) {
           const table = flatTable(rows);
-          const sheet = book.addWorksheet((labels[name] || name).replace(/[\\/?*[\]:]/g, '').slice(0, 31), { views: [{ state: 'frozen', ySplit: 1 }] });
+          // Rows 1–2: letterhead picture and a gap; row 3: column names, frozen.
+          const sheet = book.addWorksheet((labels[name] || name).replace(/[\\/?*[\]:]/g, '').slice(0, 31), { views: [{ state: 'frozen', ySplit: 3 }] });
+          sheet.headerFooter.oddHeader = EXCEL_PRINT_HEADER;
           sheet.columns = table.headers.map((h, i) => ({
             width: Math.min(50, Math.max(10, h.length + 2, ...table.rows.slice(0, 200).map((r) => Math.min(50, r[i].length + 2))))
           }));
+          sheet.addRow([]).height = LETTERHEAD_SIZE.height * 0.75 + 4;
+          sheet.addImage(letterhead, { tl: { col: 0, row: 0 }, ext: LETTERHEAD_SIZE });
+          sheet.addRow([]).height = 8;
           const header = sheet.addRow(table.headers);
           header.eachCell((c) => {
             c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -4809,16 +4821,35 @@
         const buffer = await book.xlsx.writeBuffer();
         saveBlob(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `peakpath-backup-${stamp}.xlsx`);
       } else {
+        /* One Excel file per collection, zipped. Every file opens with the
+           letterhead picture (a .csv is plain text and cannot hold one). */
+        await loadBackupLibrary('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js', () => window.ExcelJS);
         await loadBackupLibrary('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js', () => window.JSZip);
+        const letterheadImage = await loadLetterheadImage();
         const zip = new window.JSZip();
         for (const [name, rows] of Object.entries(data)) {
           const table = flatTable(rows);
-          const lines = [table.headers, ...table.rows].map((r) => r.map((v) => csvEscape(String(v))).join(','));
-          // The BOM lets Excel open the UTF-8 text (ñ, é, …) correctly.
-          zip.file(`${name}.csv`, '﻿' + lines.join('\r\n'));
+          const book = new window.ExcelJS.Workbook();
+          book.creator = 'PeakPath Admin Portal';
+          book.created = exportedAt;
+          // Rows 1–2: letterhead picture and a gap; row 3: column names, frozen.
+          const sheet = book.addWorksheet((labels[name] || name).replace(/[\\/?*[\]:]/g, '').slice(0, 31), { views: [{ state: 'frozen', ySplit: 3 }] });
+          sheet.headerFooter.oddHeader = EXCEL_PRINT_HEADER;
+          sheet.columns = table.headers.map((h, i) => ({
+            width: Math.min(50, Math.max(10, h.length + 2, ...table.rows.slice(0, 200).map((r) => Math.min(50, r[i].length + 2))))
+          }));
+          sheet.addRow([]).height = LETTERHEAD_SIZE.height * 0.75 + 4;
+          sheet.addImage(book.addImage({ base64: letterheadImage, extension: 'png' }), { tl: { col: 0, row: 0 }, ext: LETTERHEAD_SIZE });
+          sheet.addRow([]).height = 8;
+          sheet.addRow(table.headers).eachCell((c) => {
+            c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+            c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2F8F4E' } };
+          });
+          table.rows.forEach((r) => sheet.addRow(r));
+          zip.file(`${name}.xlsx`, await book.xlsx.writeBuffer());
         }
-        zip.file('README.txt', `PeakPath backup, exported ${exportedAt.toISOString()}.\r\nOne CSV per Firestore collection, ${records} records in all.\r\nLists and nested details are written as text; the JSON backup keeps them whole.\r\n`);
-        saveBlob(await zip.generateAsync({ type: 'blob' }), `peakpath-backup-${stamp}-csv.zip`);
+        zip.file('README.txt', `${BACKUP_LETTERHEAD.join('\r\n')}\r\n\r\nPeakPath backup, exported ${exportedAt.toISOString()}.\r\nOne Excel file per Firestore collection, ${records} records in all.\r\nLists and nested details are written as text; the JSON backup keeps them whole.\r\n`);
+        saveBlob(await zip.generateAsync({ type: 'blob' }), `peakpath-backup-${stamp}-files.zip`);
       }
 
       try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: exportedAt.toISOString(), records, format })); } catch { /* not remembered */ }

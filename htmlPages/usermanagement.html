@@ -2249,14 +2249,6 @@
     /* Filter: one icon; the trail, month and hikes dropdowns open in a
        panel under it. A dot on the icon when anything is narrowed. */
     .ha-filter { position: relative; }
-    .ha-filter-summary {
-        max-width: 340px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: 12.5px;
-        color: var(--text-secondary, #5b6a60);
-    }
     .ha-filter-dot {
         position: absolute;
         top: 7px;
@@ -2315,9 +2307,6 @@
     }
     .ha-filter-reset:hover,
     .ha-filter-reset:focus-visible { text-decoration: underline; outline: none; }
-    @media (max-width: 720px) {
-        .ha-filter-summary { display: none; }
-    }
     /* Headline tiles: an icon, the number, what it is, and how it moved. The
        first (Total hikers) leads, with its six-month line. */
     .ha-stats {
@@ -2934,8 +2923,6 @@
       <div class="card-head">
         <h2 id="hikerAnalyticsTitle">Hiker Analytics</h2>
         <div class="card-head-actions">
-          <!-- What the panel is showing, in words, beside the filter icon. -->
-          <span class="ha-filter-summary" id="hikerAnalyticsFilterSummary" aria-live="polite"></span>
           <div class="ha-filter">
             <button type="button" class="btn-ghost icon-only" id="hikerAnalyticsFilterBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="hikerAnalyticsFilterPanel" aria-label="Filter Hiker Analytics"><i class="fa-solid fa-filter" aria-hidden="true"></i><span class="ha-filter-dot" id="hikerAnalyticsFilterDot" hidden></span><span class="btn-tooltip">Filter</span></button>
             <div class="ha-filter-panel" id="hikerAnalyticsFilterPanel" role="dialog" aria-label="Filter Hiker Analytics" hidden>
@@ -6789,8 +6776,6 @@
     };
 
     // Beside the filter icon: what is showing. The dot: anything narrowed.
-    const optionText = (select) => select.options[select.selectedIndex]?.textContent || '';
-    haTarget('hikerAnalyticsFilterSummary').textContent = [trailInfo ? trailInfo.name : 'All trails', optionText(hikerAnalyticsMonth), resultInfo.label].join(' · ');
     document.getElementById('hikerAnalyticsFilterDot').hidden = !(chosenTrail || !allTime || result !== 'all');
   };
   hikerAnalyticsMonth.addEventListener('change', renderHikerAnalytics);

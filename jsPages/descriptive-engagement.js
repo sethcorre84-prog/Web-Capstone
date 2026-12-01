@@ -28,7 +28,14 @@ export function formatEngagementDuration(minutes) {
    longer counts at all -- no row for it, and a hiker whose only hike in the
    period was there is not counted as hiking. A hike on an existing trail
    that is just not listed in the app keeps its own row. */
-export function summarizeDescriptiveEngagement(users = [], trails = [], { sessions = [], days = 30, now = Date.now(), knownTrails = null } = {}) {
+/* `range` ({ start, end }: a calendar month, end exclusive) replaces the
+   rolling `days` window when given; hikes dated after now never count. */
+const hikesInRange = (hikes, { start, end }, now = Date.now()) => {
+    const until = Math.min(end.getTime(), now);
+    return hikes.filter(hike => hike.date.getTime() >= start.getTime() && hike.date.getTime() < until);
+};
+
+export function summarizeDescriptiveEngagement(users = [], trails = [], { sessions = [], days = 30, range = null, now = Date.now(), knownTrails = null } = {}) {
     const rows = new Map();
     const trailIds = new Map();
     const trailNames = new Map();
@@ -56,7 +63,8 @@ export function summarizeDescriptiveEngagement(users = [], trails = [], { sessio
 
     // Every trail that still exists (listed or not): hikes on deleted trails
     // are left out before results are handed out.
-    const hikes = hikesWithinDays(datedHikes(users, sessions, undefined, knownTrails || trails), days, now)
+    const allHikes = datedHikes(users, sessions, undefined, knownTrails || trails);
+    const hikes = (range ? hikesInRange(allHikes, range, now) : hikesWithinDays(allHikes, days, now))
         .map(hike => ({ ...hike, trailKeys: [...new Set(hike.trails.map(resolveTrail).filter(Boolean))] }))
         // Hikes naming only deleted trails are dropped; a hike with no trail
         // recorded at all still counts (as a hike without trail details).
@@ -222,7 +230,9 @@ const bindTrailPieInteractions = root => {
     pieInteractions.set(root, { hide });
 };
 
-export function renderDescriptiveEngagement({ root, users, trails, sessions = [], days = 30, knownTrails = null, errors = {} }) {
+/* `range` = { start, end, label, phrase }: label for the card badges
+   ("This month", "October 2026"), phrase inside sentences ("this month"). */
+export function renderDescriptiveEngagement({ root, users, trails, sessions = [], days = 30, range = null, knownTrails = null, errors = {} }) {
     const kpis = root?.querySelector('[data-engagement-kpis]');
     const trailCard = root?.querySelector('[data-engagement-trails]');
     const durationCard = root?.querySelector('[data-engagement-duration]');
@@ -232,7 +242,8 @@ export function renderDescriptiveEngagement({ root, users, trails, sessions = []
     for (const element of [kpis, trailCard, durationCard]) {
         element.setAttribute('aria-busy', String(users === null && !errors.users));
     }
-    const periodLabel = `Last ${days} days`;
+    const periodLabel = range?.label || `Last ${days} days`;
+    const phrase = range?.phrase || `the last ${days} days`;
     const trailHeading = `<h4 class="chart-title de-card-heading">Users per Trail &amp; Most Visited Trails<span class="de-period">${escapeHtml(periodLabel)}</span></h4>`;
     const durationHeading = `<h3 class="de-card-heading">Session Duration &amp; Engagement<span class="de-period">${escapeHtml(periodLabel)}</span></h3>`;
     if (errors.users || users === null) {
@@ -243,20 +254,20 @@ export function renderDescriptiveEngagement({ root, users, trails, sessions = []
         return;
     }
 
-    const data = summarizeDescriptiveEngagement(users, trails || [], { sessions, days, knownTrails });
+    const data = summarizeDescriptiveEngagement(users, trails || [], { sessions, days, range, knownTrails });
     const trailsReady = trails !== null && !errors.trails;
     const top = data.topTrails[0];
     const participation = data.registeredUsers ? Math.round(data.engagedUsers / data.registeredUsers * 100) : 0;
     const leader = !trailsReady ? (errors.trails ? 'Unavailable' : 'Loading...')
         : data.topTrails.length > 1 ? `${data.topTrails.length} trails tied`
         : top?.name || 'No visits recorded';
-    const timed = `${numberText(data.timedSessions)} hike${data.timedSessions === 1 ? '' : 's'} with a recorded time, ${periodLabel.toLowerCase()}`;
+    const timed = `${numberText(data.timedSessions)} hike${data.timedSessions === 1 ? '' : 's'} with a recorded time, ${phrase}`;
     const sources = [
         data.fromSessions ? `${numberText(data.fromSessions)} per-hike records` : '',
         data.fromStarts ? `${numberText(data.fromStarts)} app Start Hike` : '',
         data.fromTotals ? `${numberText(data.fromTotals)} from hikers' totals` : ''
     ].filter(Boolean).join(' · ') || 'No dated hikes in this period';
-    const metrics = metric('Users with hikes', numberText(data.engagedUsers), `${participation}% of ${numberText(data.registeredUsers)} registered hikers · ${periodLabel.toLowerCase()}`)
+    const metrics = metric('Users with hikes', numberText(data.engagedUsers), `${participation}% of ${numberText(data.registeredUsers)} registered hikers · ${phrase}`)
         + metric('Recorded hikes', numberText(data.hikes), sources)
         + metric('Average session duration', formatEngagementDuration(data.averageMinutes), timed)
         + metric('Most visited trail', leader, trailsReady && top ? `${numberText(top.users)} unique users per leading trail` : 'Ranked by unique users, including repeat hikers', {
@@ -267,7 +278,7 @@ export function renderDescriptiveEngagement({ root, users, trails, sessions = []
     if (!trailsReady) {
         trailContent = `<div class="empty-state" role="status">${errors.trails ? 'Trail data could not be loaded. Trail rankings are unavailable.' : 'Loading trail data...'}</div>`;
     } else if (!data.trailRows.length) {
-        trailContent = `<div class="empty-state">No trails or trail visits recorded in the ${escapeHtml(periodLabel.toLowerCase())}.</div>`;
+        trailContent = `<div class="empty-state">No trails or trail visits recorded in ${escapeHtml(phrase)}.</div>`;
     } else {
         trailContent = trailPieChart(data.trailRows, data.engagedUsers - data.usersWithoutTrails);
     }
@@ -280,7 +291,7 @@ export function renderDescriptiveEngagement({ root, users, trails, sessions = []
         ['Hikes with recorded time', numberText(data.timedSessions)]
     ];
     const visitedCount = data.trailRows.filter(row => row.users > 0).length;
-    const summary = [`${numberText(data.engagedUsers)} of ${numberText(data.registeredUsers)} hikers hiked in the ${periodLabel.toLowerCase()}.`];
+    const summary = [`${numberText(data.engagedUsers)} of ${numberText(data.registeredUsers)} hikers hiked in ${phrase}.`];
     if (trailsReady) summary.push(`${numberText(visitedCount)} trail${visitedCount === 1 ? ' had' : 's had'} visitors.`);
     if (data.averageMinutes !== null) summary.push(`Sessions with recorded duration average ${formatEngagementDuration(data.averageMinutes)}.`);
     if (data.usersWithoutTrails) summary.push(`${numberText(data.usersWithoutTrails)} users have hikes without trail details.`);

@@ -1220,10 +1220,8 @@
       <div class="panel trends-panel">
         <div class="panel-header">
           <h2>Emergency Trends</h2>
-          <select class="trend-period" id="trendPeriod" aria-label="Emergency Trends period">
-            <option value="7" selected>This Week</option>
-            <option value="30">Last 30 Days</option>
-          </select>
+          <!-- Month / year filter (period-filter.js), as on Analytics. -->
+          <div id="trendPeriodFilter"></div>
         </div>
         <div class="trend-legend" id="trendLegend"></div>
         <div class="trend-chart" id="trendChart" role="img" aria-label="Emergencies per day"></div>
@@ -1302,6 +1300,7 @@
   import { collection, doc, onSnapshot, serverTimestamp, updateDoc } from '../jsPages/firestore-tracked.js';
   import { formatPortalDate, formatPortalDateTime, formatPortalTime, portalTimeZone, toPortalDate } from '../jsPages/datetime-prefs.js';
   import { createMakilingMap } from '../jsPages/makiling-area.js';
+  import { createPeriodFilter, MONTH_NAMES } from '../jsPages/period-filter.js';
   import { addHikerLayer, offTrailLabel } from '../jsPages/hiker-layer.js';
   import { WEATHER_LOCATIONS, WEATHER_STORAGE_KEY, getWeatherLocationKey, watchWeatherLocation, weatherUrlFor } from '../jsPages/weather-locations.js';
   // Time limit, one retry and the last good reading (weather-fetch.js).
@@ -1833,19 +1832,28 @@
   });
 
   // ---------------------------------------------------------------------
-  // Trends: alerts per day by type, plus resolutions, over the chosen period
-  // (7 or 30 days) and against the period before it
+  // Trends: alerts by type, plus resolutions, over the chosen month (per
+  // day) or year (per month), against the month or year before it. The
+  // period comes from the month / year filter (period-filter.js).
   // ---------------------------------------------------------------------
-  const DAY_MS = 24 * 60 * 60 * 1000;
   const TREND_SERIES = [
     { key: 'sos', label: 'SOS Alerts', color: '#c8402f' },
     { key: 'lost', label: 'Lost / Missing', color: '#e5a823' },
     { key: 'resolved', label: 'Resolved', color: '#2f8f4e' }
   ];
-  let trendDays = 7;
-  $('trendPeriod').addEventListener('change', (event) => {
-    trendDays = Number(event.target.value) || 7;
-    renderTrends();
+  const trendFilter = createPeriodFilter($('trendPeriodFilter'), {
+    timeZone: () => portalTimeZone(),
+    storageKey: 'peakpath-emergency-trends-period',
+    label: 'Emergency Trends',
+    firstYear: () => {
+      let first = null;
+      records.forEach((r) => {
+        const year = r.created ? Number(dayKey(r.created).slice(0, 4)) : null;
+        if (year && (first === null || year < first)) first = year;
+      });
+      return first;
+    },
+    onChange: () => renderTrends()
   });
 
   const niceCeil = (value) => {
@@ -1893,31 +1901,42 @@
   $('trendChart').addEventListener('pointerleave', hideTrendHover);
 
   const renderTrends = () => {
-    const now = Date.now();
+    const period = trendFilter.period;
+    const today = dayKey(new Date());
+    const pad = (n) => String(n).padStart(2, '0');
+    /* The points: each day of the month, or each month of the year, up to
+       today when the period is still running. A point's key matches the
+       start of dayKey(): "2026-12-01" for a day, "2026-12" for a month. */
     const days = [];
-    for (let back = trendDays - 1; back >= 0; back -= 1) {
-      const date = new Date(now - back * DAY_MS);
-      days.push({
-        key: dayKey(date),
-        label: date.toLocaleDateString('en-US', { timeZone: portalTimeZone(), month: 'short', day: 'numeric' })
-      });
+    if (period.kind === 'month') {
+      const last = new Date(Date.UTC(period.year, period.month, 0)).getUTCDate();
+      for (let d = 1; d <= last; d += 1) {
+        const key = `${period.year}-${pad(period.month)}-${pad(d)}`;
+        if (key > today) break;
+        days.push({ key, label: `${MONTH_NAMES[period.month - 1].slice(0, 3)} ${d}` });
+      }
+    } else {
+      for (let m = 1; m <= 12; m += 1) {
+        const key = `${period.year}-${pad(m)}`;
+        if (key > today.slice(0, 7)) break;
+        days.push({ key, label: MONTH_NAMES[m - 1].slice(0, 3) });
+      }
     }
+    const pointKey = (date) => (period.kind === 'month' ? dayKey(date) : dayKey(date).slice(0, 7));
     const index = new Map(days.map((d, i) => [d.key, i]));
     const counts = Object.fromEntries(TREND_SERIES.map((s) => [s.key, days.map(() => 0)]));
 
-    const previousKeys = new Set();
-    for (let back = 2 * trendDays - 1; back >= trendDays; back -= 1) previousKeys.add(dayKey(new Date(now - back * DAY_MS)));
     let thisPeriod = 0;
     let previous = 0;
 
     records.forEach((r) => {
       if (r.created) {
-        const key = dayKey(r.created);
+        const key = pointKey(r.created);
         if (index.has(key)) { counts[r.type][index.get(key)] += 1; thisPeriod += 1; }
-        else if (previousKeys.has(key)) previous += 1;
+        else if (period.containsPrevious(r.created)) previous += 1;
       }
       if (r.resolvedAt) {
-        const key = dayKey(r.resolvedAt);
+        const key = pointKey(r.resolvedAt);
         if (index.has(key)) counts.resolved[index.get(key)] += 1;
       }
     });
@@ -1941,29 +1960,30 @@
       return `<line class="grid-line" x1="${left}" x2="${W - right}" y1="${y(value)}" y2="${y(value)}"></line>
         <text class="axis-text" x="${left - 8}" y="${y(value) + 4}" text-anchor="end">${label}</text>`;
     }).join('');
-    const labelEvery = trendDays > 10 ? 5 : 1;
+    const labelEvery = days.length > 12 ? 5 : 1;
     const xLabels = days.map((d, i) => ((days.length - 1 - i) % labelEvery === 0
       ? `<text class="axis-text" x="${x(i)}" y="${H - 6}" text-anchor="middle">${escapeHtml(d.label)}</text>` : '')).join('');
     const lines = series.map((s) => {
       const points = counts[s.key].map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-      const dots = trendDays > 10 ? '' : counts[s.key].map((v, i) => `<circle class="series-dot" cx="${x(i)}" cy="${y(v)}" r="4" fill="${s.color}"></circle>`).join('');
+      const dots = days.length > 12 ? '' : counts[s.key].map((v, i) => `<circle class="series-dot" cx="${x(i)}" cy="${y(v)}" r="4" fill="${s.color}"></circle>`).join('');
       return `<polyline class="series-line" stroke="${s.color}" points="${points}"></polyline>${dots}`;
     }).join('');
 
     const hover = `<g class="trend-hover" visibility="hidden"><line class="hover-line" y1="${top}" y2="${top + plotH}"></line>${series.map((s) => `<circle class="hover-dot" data-key="${s.key}" r="5" fill="${s.color}"></circle>`).join('')}</g>`;
     $('trendChart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${grid}${xLabels}${lines}${hover}</svg><div class="trend-tip" hidden></div>`;
     trendHover = { days, counts, series, x, y, W, left, plotW };
-    $('trendChart').setAttribute('aria-label', `Emergencies per day over the last ${trendDays} days: ${thisPeriod} in total`);
+    $('trendChart').setAttribute('aria-label', `Emergencies per ${period.kind === 'month' ? 'day' : 'month'} ${period.phrase}: ${thisPeriod} in total`);
 
-    const span = trendDays === 7 ? 'last week' : `the ${trendDays} days before`;
+    // "last month" / "in October 2026" / "last year" / "in 2025"
+    const span = period.current ? period.previousPhrase : `in ${period.previousPhrase}`;
     let summary;
     if (!thisPeriod && !previous) summary = `No emergencies in this period or ${span}.`;
     else if (!previous) summary = `${escapeHtml(plural(thisPeriod, 'emergency', 'emergencies'))} in this period, none ${span}.`;
     else {
       const change = Math.round(((thisPeriod - previous) / previous) * 100);
       summary = change
-        ? `<span class="trend-change">${change > 0 ? '▲' : '▼'} ${Math.abs(change)}%</span> ${change > 0 ? 'more' : 'fewer'} emergencies compared to ${span}.`
-        : `Same number of emergencies as ${span} (${previous}).`;
+        ? `<span class="trend-change">${change > 0 ? '▲' : '▼'} ${Math.abs(change)}%</span> ${change > 0 ? 'more' : 'fewer'} emergencies compared to ${escapeHtml(period.previousPhrase)}.`
+        : `Same number of emergencies as ${escapeHtml(period.previousPhrase)} (${previous}).`;
     }
     $('trendSummary').innerHTML = summary;
   };

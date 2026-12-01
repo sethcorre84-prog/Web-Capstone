@@ -1245,15 +1245,9 @@
                     <div class="card-top">
                         <h2>Visitors per Trail <small id="visitorsPeriodLabel">(This Month)</small></h2>
                         <div class="trend-tools">
-                            <!-- Whole months only: the app records hike starts per month
-                                 (hikeStarts.{m2026_10}), so there is no Last 7 Days. -->
-                            <select id="visitorsPeriod" class="trend-period" aria-label="Visitors per Trail period">
-                                <option value="month" selected>This Month</option>
-                                <option value="lastMonth">Last Month</option>
-                                <option value="quarter">Last 3 Months</option>
-                                <option value="year">This Year</option>
-                                <option value="lastYear">Last Year</option>
-                            </select>
+                            <!-- Month / year filter (period-filter.js): whole calendar
+                                 months, as the hikes are counted per month. -->
+                            <div id="visitorsPeriodFilter"></div>
                         </div>
                     </div>
                     <div class="visit-chart" id="visitorsPerTrail"><div class="empty-state"><span>Loading visitors...</span></div></div>
@@ -1328,12 +1322,7 @@
                     <div class="card-top">
                         <h2>Hazard Trends <small id="hazardTrendsPeriodLabel">(This Month)</small></h2>
                         <div class="trend-tools">
-                            <select id="hazardTrendsPeriod" class="trend-period" aria-label="Hazard Trends period">
-                                <option value="week">Last 7 Days</option>
-                                <option value="month" selected>This Month</option>
-                                <option value="quarter">Last 3 Months</option>
-                                <option value="year">This Year</option>
-                            </select>
+                            <div id="hazardTrendsPeriodFilter"></div>
                         </div>
                     </div>
                     <div class="bar-chart" id="hazardTrends"><div class="empty-state"><span>Loading hazard trends...</span></div></div>
@@ -1371,6 +1360,8 @@
         // The monthly hiker count shared with User Management (Hiker Analytics).
         import { isHikerAccount, monthlyVisits, visitsOver } from "../jsPages/hike-events.js";
         import { openExportMenu } from "../jsPages/export-table.js";
+        // The Analytics-style month / year filter (Visitors per Trail, Hazard Trends).
+        import { createPeriodFilter } from "../jsPages/period-filter.js";
 
         /* What each Dashboard list is showing right now, recorded by the code
            that draws it, so Download Reports exports exactly the lists on screen. */
@@ -1402,52 +1393,27 @@
             return (HAZARD_ICONS.find(([pattern]) => pattern.test(lower)) || [null, 'fa-triangle-exclamation'])[1];
         }
 
-        /* Hazard Trends periods. Each gives the [start, end) of the current
-           period and of the one before it, for the change figure. Months and
-           years are calendar ones in the portal time zone. */
-        const HAZARD_TREND_PERIODS = {
-            week: { label: 'Last 7 Days', empty: 'in the last 7 days', previous: 'previous 7 days' },
-            month: { label: 'This Month', empty: 'this month', previous: 'last month' },
-            quarter: { label: 'Last 3 Months', empty: 'in the last 3 months', previous: 'previous 3 months' },
-            year: { label: 'This Year', empty: 'this year', previous: 'last year' }
-        };
-        const HAZARD_PERIOD_KEY = 'peakpath-hazard-trends-period';
-        let hazardTrendPeriod = 'month';
-        try {
-            const saved = localStorage.getItem(HAZARD_PERIOD_KEY);
-            if (HAZARD_TREND_PERIODS[saved]) hazardTrendPeriod = saved;
-        } catch { /* storage blocked: use the default */ }
+        /* Hazard Trends period: a calendar month or a whole year in the portal
+           time zone, picked in the month / year filter (period-filter.js);
+           "This month" by default. The change figure compares it with the
+           month (or year) before. */
         let latestHazardReports = null;
-
-        // Year/month/day of a date in the portal time zone.
-        function portalParts(date) {
-            const [year, month, day] = date.toLocaleDateString('en-CA', { timeZone: portalTimeZone() }).split('-').map(Number);
-            return { year, month, day };
-        }
-
-        // Which period ('current' / 'previous' / null) a report date falls in.
-        function hazardPeriodOf(date, period, now = new Date()) {
-            const DAY = 24 * 60 * 60 * 1000;
-            if (period === 'week') {
-                const age = now - date;
-                if (age >= 0 && age < 7 * DAY) return 'current';
-                if (age >= 7 * DAY && age < 14 * DAY) return 'previous';
-                return null;
-            }
-            const d = portalParts(date);
-            const n = portalParts(now);
-            const monthIndex = (p) => p.year * 12 + (p.month - 1);
-            if (period === 'month' || period === 'quarter') {
-                const span = period === 'month' ? 1 : 3;
-                const back = monthIndex(n) - monthIndex(d);
-                if (back >= 0 && back < span) return 'current';
-                if (back >= span && back < 2 * span) return 'previous';
-                return null;
-            }
-            if (d.year === n.year) return 'current';
-            if (d.year === n.year - 1) return 'previous';
-            return null;
-        }
+        const hazardDate = (report) => toPortalDate(report.timestamp || report.createdAt);
+        const hazardFilter = createPeriodFilter(document.getElementById('hazardTrendsPeriodFilter'), {
+            timeZone: () => portalTimeZone(),
+            storageKey: 'peakpath-hazard-trends-period-v2',
+            label: 'Hazard Trends',
+            firstYear: () => {
+                let first = null;
+                (latestHazardReports || []).forEach((report) => {
+                    const date = hazardDate(report);
+                    const year = date ? Number(date.toLocaleDateString('en-CA', { timeZone: portalTimeZone() }).slice(0, 4)) : null;
+                    if (year && (first === null || year < first)) first = year;
+                });
+                return first;
+            },
+            onChange: () => renderHazardTrends()
+        });
 
         // Reports per hazard type in the chosen period (portal time zone), top
         // five types plus "Others", with the change from the period before.
@@ -1456,21 +1422,23 @@
         function renderHazardTrends(reports = latestHazardReports) {
             if (!reports) return;
             latestHazardReports = reports;
-            const period = HAZARD_TREND_PERIODS[hazardTrendPeriod];
+            const chosen = hazardFilter.period;
+            const period = {
+                label: chosen.label, empty: chosen.phrase, previous: chosen.previousPhrase,
+                // "last month" / "in October 2026"
+                inPrevious: chosen.current ? chosen.previousPhrase : `in ${chosen.previousPhrase}`
+            };
             document.getElementById('hazardTrendsPeriodLabel').textContent = `(${period.label})`;
-            document.getElementById('hazardTrendsPeriod').value = hazardTrendPeriod;
 
-            const now = new Date();
             const counts = new Map();
             const reportsByType = new Map();
             let previousTotal = 0;
             reports.forEach((report) => {
                 if ((report.status || 'pending') === 'rejected') return;
-                const date = toPortalDate(report.timestamp || report.createdAt);
+                const date = hazardDate(report);
                 if (!date) return;
-                const which = hazardPeriodOf(date, hazardTrendPeriod, now);
-                if (which === 'previous') previousTotal += 1;
-                if (which !== 'current') return;
+                if (chosen.containsPrevious(date)) previousTotal += 1;
+                if (!chosen.contains(date)) return;
                 const type = String(report.hazardType || 'Other').trim() || 'Other';
                 counts.set(type, (counts.get(type) || 0) + 1);
                 if (!reportsByType.has(type)) reportsByType.set(type, []);
@@ -1480,22 +1448,22 @@
             const container = document.getElementById('hazardTrends');
             const sorted = [...counts].sort((a, b) => b[1] - a[1]);
             if (!sorted.length) {
-                dashboardExport.hazardTrends = { period: period.label, rows: [], note: `${previousTotal} in the ${period.previous}` };
-                container.innerHTML = `<div class="empty-state"><i class="fa-solid fa-chart-column" aria-hidden="true"></i><strong>No hazard reports ${escapeHtml(period.empty)}</strong><span>${previousTotal ? `${previousTotal} in the ${escapeHtml(period.previous)}. ` : ''}Bars appear here as reports come in.</span></div>`;
+                dashboardExport.hazardTrends = { period: period.label, rows: [], note: `${previousTotal} ${period.inPrevious}` };
+                container.innerHTML = `<div class="empty-state"><i class="fa-solid fa-chart-column" aria-hidden="true"></i><strong>No hazard reports ${escapeHtml(period.empty)}</strong><span>${previousTotal ? `${previousTotal} ${escapeHtml(period.inPrevious)}. ` : ''}Bars appear here as reports come in.</span></div>`;
                 return;
             }
             const total = sorted.reduce((sum, [, value]) => sum + value, 0);
             const diff = total - previousTotal;
             const change = previousTotal
-                ? `<span class="trend-change ${diff > 0 ? 'is-up' : diff < 0 ? 'is-down' : ''}" title="Compared with the ${escapeHtml(period.previous)} (${previousTotal})">${diff > 0 ? '▲' : diff < 0 ? '▼' : ''} ${diff === 0 ? 'No change' : `${Math.abs(Math.round((diff / previousTotal) * 100))}%`} vs ${escapeHtml(period.previous)}</span>`
-                : `<span class="trend-change">None in the ${escapeHtml(period.previous)}</span>`;
+                ? `<span class="trend-change ${diff > 0 ? 'is-up' : diff < 0 ? 'is-down' : ''}" title="Compared with ${escapeHtml(period.previous)} (${previousTotal})">${diff > 0 ? '▲' : diff < 0 ? '▼' : ''} ${diff === 0 ? 'No change' : `${Math.abs(Math.round((diff / previousTotal) * 100))}%`} vs ${escapeHtml(period.previous)}</span>`
+                : `<span class="trend-change">None ${escapeHtml(period.inPrevious)}</span>`;
             const bars = sorted.slice(0, 5);
             const others = sorted.slice(5).reduce((sum, [, value]) => sum + value, 0);
             if (others) bars.push(['Others', others]);
             dashboardExport.hazardTrends = {
                 period: period.label,
                 rows: bars.map(([type, value]) => [type, value, `${Math.round((value / total) * 100)}%`]),
-                note: `${total} report(s) · ${previousTotal} in the ${period.previous}`,
+                note: `${total} report(s) · ${previousTotal} ${period.inPrevious}`,
                 chart: { type: 'bar', title: 'Reports by hazard type', items: bars.map(([type, value]) => ({ label: type, value })), color: '#2f8f4e' }
             };
             const max = Math.max(...bars.map(([, value]) => value));
@@ -1717,29 +1685,23 @@
             return `m${Math.floor(index / 12)}_${String((index % 12) + 1).padStart(2, '0')}`;
         };
 
-        /* Visitors per Trail period, like Hazard Trends' dropdown. Calendar
-           months in the portal time zone: Last 3 Months is this month and the
-           two before it (Hazard Trends' quarter), This Year is January to now. */
-        // This calendar month's number (1-12) in the portal time zone.
-        const currentMonthNumber = () => Number(new Date().toLocaleDateString('en-CA', { timeZone: portalTimeZone() }).split('-')[1]);
-        // Month offsets back from this month: [first, first + 1, ...], `count` long.
-        const offsets = (first, count) => Array.from({ length: count }, (unused, index) => first + index);
-        /* Each period is the list of months it covers, as offsets from this
-           month (0 = this month, 1 = last month ...). Last Year is the whole
-           previous calendar year, January to December. */
-        const VISITOR_PERIODS = {
-            month: { label: 'This Month', phrase: 'this month', offsets: () => [0] },
-            lastMonth: { label: 'Last Month', phrase: 'last month', offsets: () => [1] },
-            quarter: { label: 'Last 3 Months', phrase: 'in the last 3 months', offsets: () => offsets(0, 3) },
-            year: { label: 'This Year', phrase: 'this year', offsets: () => offsets(0, currentMonthNumber()) },
-            lastYear: { label: 'Last Year', phrase: 'last year', offsets: () => offsets(currentMonthNumber(), 12) }
-        };
-        const VISITORS_PERIOD_KEY = 'peakpath-visitors-period';
-        let visitorsPeriod = 'month';
-        try {
-            const saved = localStorage.getItem(VISITORS_PERIOD_KEY);
-            if (VISITOR_PERIODS[saved]) visitorsPeriod = saved;
-        } catch { /* storage blocked: use the default */ }
+        /* Visitors per Trail period: a calendar month or a whole year (portal
+           time zone), picked in the month / year filter (period-filter.js),
+           "This month" by default. Years go back to the earliest hike. */
+        const visitorsFilter = createPeriodFilter(document.getElementById('visitorsPeriodFilter'), {
+            timeZone: () => portalTimeZone(),
+            storageKey: 'peakpath-visitors-period-v2',
+            label: 'Visitors per Trail',
+            firstYear: () => {
+                let first = null;
+                visitsByUid.forEach(({ months }) => Object.keys(months).forEach((key) => {
+                    const year = Number(key.slice(1, 5));
+                    if (year && (first === null || year < first)) first = year;
+                }));
+                return first;
+            },
+            onChange: () => renderVisitorsPerTrail()
+        });
 
         /* Recomputes every hiker's monthly visits whenever users, per-hike
            records or trails change -- a trail deleted in Trail Management
@@ -1758,10 +1720,9 @@
         function renderVisitorsPerTrail() {
             const container = document.getElementById('visitorsPerTrail');
             if (!latestHikerDocs || !latestTrails) return;
-            const period = VISITOR_PERIODS[visitorsPeriod];
-            document.getElementById('visitorsPeriod').value = visitorsPeriod;
+            const period = visitorsFilter.period;
             document.getElementById('visitorsPeriodLabel').textContent = `(${period.label})`;
-            const periodStarts = visitsOver(visitsByUid, period.offsets().map((offset) => startsMonthKey(offset)));
+            const periodStarts = visitsOver(visitsByUid, period.monthKeys);
 
             const visitors = new Map(); // trailID -> Set of uids
             const teamCounts = new Map(); // trailID -> hikes started
@@ -1929,13 +1890,6 @@
             recomputeVisits();
         }, (error) => console.warn('Per-hike records unavailable; using monthly hike starts:', error.message));
 
-        document.getElementById('visitorsPeriod').addEventListener('change', (event) => {
-            if (!VISITOR_PERIODS[event.target.value]) return;
-            visitorsPeriod = event.target.value;
-            try { localStorage.setItem(VISITORS_PERIOD_KEY, visitorsPeriod); } catch { /* not remembered */ }
-            renderVisitorsPerTrail();
-        });
-
         // Trail pictures from Storage arrive after the first draw; redraw with them.
         let latestTrails = null;
         onTrailImagesReady(() => {
@@ -2021,13 +1975,6 @@
             console.error('Error loading dashboard reports:', error);
             document.getElementById('recentHazardsList').innerHTML = '<tr><td colspan="4" class="empty-cell">Unable to load hazard data.</td></tr>';
             document.getElementById('hazardTrends').innerHTML = '<div class="empty-state"><span>Unable to load hazard data.</span></div>';
-        });
-
-        document.getElementById('hazardTrendsPeriod').addEventListener('change', (event) => {
-            if (!HAZARD_TREND_PERIODS[event.target.value]) return;
-            hazardTrendPeriod = event.target.value;
-            try { localStorage.setItem(HAZARD_PERIOD_KEY, hazardTrendPeriod); } catch { /* not remembered */ }
-            renderHazardTrends();
         });
 
         /* Download Reports: the lists on this Dashboard as one PDF or Excel file

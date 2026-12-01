@@ -36,6 +36,27 @@
 // needed, so pages that never export never download them.
 
 import { formatPortalDateTime } from './datetime-prefs.js';
+import { loadLetterhead, LETTERHEAD_RATIO, EXCEL_PRINT_HEADER } from './letterhead.js';
+
+// Every export opens with the City Administrator letterhead picture.
+// PDF: 150 mm wide, centred at the top; returns how far down the page it reaches.
+const PDF_LETTERHEAD_W = 150;
+async function addPdfLetterhead(pdf) {
+  const { dataUrl } = await loadLetterhead();
+  const height = PDF_LETTERHEAD_W / LETTERHEAD_RATIO;
+  const x = (pdf.internal.pageSize.getWidth() - PDF_LETTERHEAD_W) / 2;
+  pdf.addImage(dataUrl, 'PNG', x, 6, PDF_LETTERHEAD_W, height);
+  return 6 + height + 4;
+}
+
+// Excel: the picture over the top rows of a sheet (rows 1–LETTERHEAD_ROWS).
+const XL_LETTERHEAD = { width: 600, height: Math.round(600 / LETTERHEAD_RATIO) };
+const LETTERHEAD_ROWS = 2; // a tall row for the picture, then a gap
+function addExcelLetterhead(sheet, imageId) {
+  sheet.getRow(1).height = XL_LETTERHEAD.height * 0.75 + 4; // points
+  sheet.addImage(imageId, { tl: { col: 0, row: 0 }, ext: XL_LETTERHEAD });
+  sheet.headerFooter.oddHeader = EXCEL_PRINT_HEADER;
+}
 
 const LIBRARIES = {
   jspdf: 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
@@ -255,18 +276,19 @@ async function saveSectionsPdf(table) {
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ orientation: 'landscape' });
   const pageHeight = pdf.internal.pageSize.getHeight();
+  const top = await addPdfLetterhead(pdf);
 
   pdf.setFontSize(14);
-  pdf.text(`PeakPath — ${table.title}`, 14, 15);
+  pdf.text(`PeakPath — ${table.title}`, 14, top + 6);
   pdf.setFontSize(10);
   pdf.setTextColor(100);
-  pdf.text(`Generated ${formatPortalDateTime(new Date())}`, 14, 21);
+  pdf.text(`Generated ${formatPortalDateTime(new Date())}`, 14, top + 12);
 
   const pageWidth = pdf.internal.pageSize.getWidth();
   const MARGIN = 14;
   const CHART_MM_W = 120;
   const CHART_MM_H = CHART_MM_W * (CHART_H / CHART_W);
-  let y = 30;
+  let y = top + 21;
   table.sections.forEach((section) => {
     const image = chartImage(section.chart, 'image/jpeg');
     // A heading never sits alone at the foot of a page, and a chart is
@@ -318,16 +340,17 @@ async function savePdf(table) {
   await loadPdfLibraries();
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF({ orientation: 'landscape' });
+  const top = await addPdfLetterhead(pdf);
 
   pdf.setFontSize(14);
-  pdf.text(`PeakPath — ${table.title}`, 14, 15);
+  pdf.text(`PeakPath — ${table.title}`, 14, top + 6);
   pdf.setFontSize(10);
   pdf.setTextColor(100);
   const count = table.countLabel || `${table.rows.length} row(s)`;
-  pdf.text(`Generated ${formatPortalDateTime(new Date())} • ${count}`, 14, 21);
+  pdf.text(`Generated ${formatPortalDateTime(new Date())} • ${count}`, 14, top + 12);
 
   pdf.autoTable({
-    startY: 26,
+    startY: top + 17,
     head: [table.headers],
     body: table.rows.map((row) => row.map(cellText)),
     styles: { fontSize: 8, cellPadding: 3 },
@@ -365,7 +388,13 @@ async function saveWord(table) {
     children: [new Paragraph({ children: [new TextRun({ text: cellText(text), bold: header, color: header ? 'FFFFFF' : '1B211B', size: 19 })] })]
   });
 
+  const { bytes: letterhead } = await loadLetterhead();
   const body = [
+    // The City Administrator letterhead, full text width.
+    new Paragraph({
+      spacing: { after: 200 },
+      children: [new ImageRun({ data: letterhead, transformation: { width: 620, height: Math.round(620 / LETTERHEAD_RATIO) } })]
+    }),
     new Paragraph({ children: [new TextRun({ text: `PeakPath — ${table.title}`, bold: true, size: 32, color: '1B211B' })] }),
     new Paragraph({
       spacing: { after: 240 },
@@ -435,7 +464,9 @@ async function saveExcel(table) {
   book.creator = 'PeakPath Admin';
   book.created = new Date();
   const sections = table.sections || [table];
-  sections.forEach((section) => addSheet(book, section));
+  const { dataUrl } = await loadLetterhead();
+  const letterheadId = book.addImage({ base64: dataUrl, extension: 'png' });
+  sections.forEach((section) => addSheet(book, section, letterheadId));
 
   const buffer = await book.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -447,11 +478,14 @@ async function saveExcel(table) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// One table as a worksheet. The header row stays in view while scrolling.
-function addSheet(book, table) {
+// One table as a worksheet, under the letterhead. The letterhead and the
+// header row stay in view while scrolling.
+function addSheet(book, table, letterheadId) {
   const sheet = book.addWorksheet(sheetName(book, table.title), {
-    views: [{ state: 'frozen', ySplit: 1 }]
+    views: [{ state: 'frozen', ySplit: LETTERHEAD_ROWS + 1 }]
   });
+  addExcelLetterhead(sheet, letterheadId);
+  sheet.getRow(LETTERHEAD_ROWS).height = 8;
 
   const rows = table.rows.map((row) => row.map(cellText));
 
@@ -484,7 +518,7 @@ function addSheet(book, table) {
   if (image) {
     // One empty column after the table, then the chart.
     const id = book.addImage({ base64: image, extension: 'png' });
-    sheet.addImage(id, { tl: { col: table.headers.length + 1, row: 0 }, ext: { width: CHART_W * 0.5, height: CHART_H * 0.5 } });
+    sheet.addImage(id, { tl: { col: table.headers.length + 1, row: LETTERHEAD_ROWS }, ext: { width: CHART_W * 0.5, height: CHART_H * 0.5 } });
   }
   if (table.note) {
     sheet.addRow([]);
