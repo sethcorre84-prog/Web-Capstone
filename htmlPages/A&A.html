@@ -168,10 +168,13 @@
 	}
 	.content-grid {
 		display: grid;
-		grid-template-columns: 1.7fr 1fr;
+		/* minmax(0, …): a long title or name in the list scrolls inside the
+		   table instead of widening the column past the screen. */
+		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
 		gap: 18px;
 		align-items: stretch;
 	}
+	.content-grid > * { min-width: 0; }
 	/* The right column stacks the details card over the Expired panel. With
 			   nothing selected, the details card grows to the list's height (like
 			   Hazard Reports' "Hazard Details") instead of collapsing to a sliver. */
@@ -899,7 +902,7 @@
 	}
 	.field-row {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		gap: 12px;
 	}
 	.checks {

@@ -299,7 +299,7 @@
 
     .content-grid {
         display: grid;
-        grid-template-columns: 1.8fr 1fr;
+        grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr);
         gap: 18px;
         align-items: start;
         min-width: 0;
@@ -1292,7 +1292,7 @@
 
     .quick-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
         gap: 8px;
         margin-bottom: 8px;
     }

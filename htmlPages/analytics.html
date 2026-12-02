@@ -271,8 +271,14 @@
     .section-head {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 9px;
         margin-bottom: 12px;
+    }
+    /* Narrow screens: the chip and "as of" badge wrap to their own line. */
+    @media (max-width: 560px) {
+        .section-head .ai-chip,
+        .section-head .model-asof { margin-left: 0; white-space: normal; }
     }
     .section-head h2 {
         margin: 0;
@@ -446,7 +452,7 @@
 
     .grid-2 {
         display: grid;
-        grid-template-columns: 1.4fr 1fr;
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
         gap: 14px;
         margin-bottom: 16px;
         /* Both sections stand to the taller of the two, so Predictive and
@@ -1557,7 +1563,7 @@
         right: 0;
         top: calc(100% + 6px);
         z-index: 40;
-        width: 264px;
+        width: min(264px, calc(100vw - 16px));
         max-height: 360px;
         overflow-y: auto;
         padding: 10px;
@@ -2465,7 +2471,11 @@
   /* Every dated hike on current trails (hike-events.js), worked out once per
      data change: thousands of hikes are read by several panels. */
   let hikesMemo = { key: null, hikes: [] };
+  // Hikers and their per-hike records have both arrived: until then the
+  // hiking panels show "Loading" instead of being worked out twice.
+  const hikesReady = () => state.users !== null && state.hikeSessions !== null;
   const allDatedHikes = () => {
+    if (!hikesReady()) return [];
     const key = [state.users, state.hikeSessions, state.allTrails];
     if (hikesMemo.key && key.every((value, index) => value === hikesMemo.key[index])) return hikesMemo.hikes;
     hikesMemo = { key, hikes: datedHikesOnTrails(hikers(), state.hikeSessions, state.allTrails ?? null) };
@@ -2491,7 +2501,8 @@
     /* hikeSessions: one dated record per finished hike (the app writes them
        since the per-hike update). [] until loaded or if unavailable -- the
        hiking metrics then fall back to each hiker's last hike date. */
-    hikeSessions: [],
+    // null until the first snapshot arrives (see hikesReady).
+    hikeSessions: null,
     errors: {}
   };
 
@@ -3307,13 +3318,16 @@
        and the "Hikers" pie counted guides too and disagreed with both. */
     renderDescriptiveEngagement({
       root: document.getElementById('descriptiveEngagement'),
-      users: state.users === null ? null : hikers(),
+      // "Loading" until both hikers and hikes are in (hikesReady).
+      users: hikesReady() ? hikers() : null,
       trails: state.trails,
       // The hiking metrics follow the selected month, like everything else.
-      sessions: state.hikeSessions,
+      sessions: state.hikeSessions || [],
       knownTrails: state.allTrails,
       range: period,
-      errors: state.errors
+      errors: state.errors,
+      // The one shared list of dated hikes, not rebuilt here.
+      hikes: hikesReady() ? allDatedHikes() : null
     });
     if (state.hazards === null) return;
 
@@ -3749,12 +3763,12 @@
     renderTrailUsagePrediction({
       root: document.getElementById('trailUsagePrediction'),
       trails: state.trails,
-      users: state.users === null ? null : hikers(),
+      users: hikesReady() ? hikers() : null,
       // Every hike, app and imported dummy data alike (hike-events.js).
-      sessions: state.hikeSessions,
+      sessions: state.hikeSessions || [],
       knownTrails: state.allTrails ?? null,
       errors: state.errors,
-      hikes: state.users === null ? null : allDatedHikes(),
+      hikes: hikesReady() ? allDatedHikes() : null,
       // Stands at the models' moment: now, or a past period's last day, and
       // then forecasts the 7 days after it and shows what actually happened.
       now: asOfDate(),
@@ -4859,7 +4873,20 @@
     hoverCard.classList.remove('is-visible');
   }, { passive: true, capture: true });
 
+  /* Every listener and the period filter ask for a redraw through renderAll;
+     the requests of one burst (several collections arriving together on
+     load, a live update touching many records) are drawn once, on the next
+     frame, instead of the whole page being worked out again per request. */
+  let renderQueued = false;
   const renderAll = () => {
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => setTimeout(() => {
+      renderQueued = false;
+      renderAllNow();
+    }, 0));
+  };
+  const renderAllNow = () => {
     renderDescriptive();
     renderCards();
     renderRiskForecast();
@@ -4914,6 +4941,8 @@
   }, (error) => {
     console.warn('Per-hike records unavailable; using last-hike dates:', error.message);
     state.hikeSessions = [];
+    // The hiking panels stop waiting and use the profiles' hike dates.
+    renderAll();
   });
 
   const loadForecast = async () => {
@@ -5028,7 +5057,7 @@
       headers: ['Measure', 'Value', 'Details'],
       rows: [...document.querySelectorAll('[data-engagement-kpis] .kpi')].map((kpi) => [textOf(kpi.querySelector('.kpi-label')), textOf(kpi.querySelector('.kpi-value')), textOf(kpi.querySelector('.kpi-delta'))])
     });
-    const engagement = state.users === null ? null : summarizeDescriptiveEngagement(hikers(), state.trails || [], { sessions: state.hikeSessions, range: p, knownTrails: state.allTrails });
+    const engagement = !hikesReady() ? null : summarizeDescriptiveEngagement(hikers(), state.trails || [], { sessions: state.hikeSessions, range: p, knownTrails: state.allTrails, hikes: allDatedHikes() });
     if (engagement) {
       const userTrailTotal = engagement.trailRows.reduce((sum, row) => sum + row.users, 0);
       add('Descriptive', `Users per Trail (${p.label})`, 'Users per Trail', {
@@ -5094,7 +5123,7 @@
       headers: ['Measure', 'Value', 'Details'],
       rows: cardRows(document.getElementById('weatherProbability')?.closest('.sub-card'))
     });
-    if (state.trails !== null && state.users !== null) {
+    if (state.trails !== null && hikesReady()) {
       const usage = predictTrailUsage({ trails: state.trails, users: hikers(), sessions: state.hikeSessions, knownTrails: state.allTrails, now: asOfDate(), past: !isLive(), hikes: allDatedHikes() });
       add('Predictive', `Trail Usage Prediction (${horizonLabel()})`, 'Trail Usage', {
         headers: ['Trail', 'Estimated hikes', 'Method', 'Same 2 weeks a year earlier', 'Recent rate (per 7 days)', ...(isLive() ? [] : ['Actual hikes'])],
@@ -5231,6 +5260,14 @@
     if (open) { menuMode = period.kind; buildPeriodMenu(); }
     periodMenu.hidden = !open;
     periodButton.setAttribute('aria-expanded', String(open));
+    // On a narrow screen the menu, anchored to the button's right edge, can
+    // reach past the left side: slide it back inside the window.
+    periodMenu.style.transform = '';
+    if (open) {
+      const box = periodMenu.getBoundingClientRect();
+      const shift = box.left < 8 ? 8 - box.left : box.right > window.innerWidth - 8 ? window.innerWidth - 8 - box.right : 0;
+      if (shift) periodMenu.style.transform = `translateX(${Math.round(shift)}px)`;
+    }
     if (open) (periodMenu.querySelector('[aria-pressed="true"]') || periodMenu.querySelector('button'))?.focus();
   };
   periodButton.addEventListener('click', () => setPeriodMenuOpen(periodMenu.hidden));

@@ -35,7 +35,10 @@ const hikesInRange = (hikes, { start, end }, now = Date.now()) => {
     return hikes.filter(hike => hike.date.getTime() >= start.getTime() && hike.date.getTime() < until);
 };
 
-export function summarizeDescriptiveEngagement(users = [], trails = [], { sessions = [], days = 30, range = null, now = Date.now(), knownTrails = null } = {}) {
+/* hikes: the dated hikes already worked out by the caller (hike-events.js
+   datedHikes / datedHikesOnTrails for the same users, sessions and trails),
+   so a page that has them does not rebuild thousands of hikes again. */
+export function summarizeDescriptiveEngagement(users = [], trails = [], { sessions = [], days = 30, range = null, now = Date.now(), knownTrails = null, hikes: givenHikes = null } = {}) {
     const rows = new Map();
     const trailIds = new Map();
     const trailNames = new Map();
@@ -63,7 +66,7 @@ export function summarizeDescriptiveEngagement(users = [], trails = [], { sessio
 
     // Every trail that still exists (listed or not): hikes on deleted trails
     // are left out before results are handed out.
-    const allHikes = datedHikes(users, sessions, undefined, knownTrails || trails);
+    const allHikes = givenHikes || datedHikes(users, sessions, undefined, knownTrails || trails);
     const hikes = (range ? hikesInRange(allHikes, range, now) : hikesWithinDays(allHikes, days, now))
         .map(hike => ({ ...hike, trailKeys: [...new Set(hike.trails.map(resolveTrail).filter(Boolean))] }))
         // Hikes naming only deleted trails are dropped; a hike with no trail
@@ -232,7 +235,7 @@ const bindTrailPieInteractions = root => {
 
 /* `range` = { start, end, label, phrase }: label for the card badges
    ("This month", "October 2026"), phrase inside sentences ("this month"). */
-export function renderDescriptiveEngagement({ root, users, trails, sessions = [], days = 30, range = null, knownTrails = null, errors = {} }) {
+export function renderDescriptiveEngagement({ root, users, trails, sessions = [], days = 30, range = null, knownTrails = null, errors = {}, hikes = null }) {
     const kpis = root?.querySelector('[data-engagement-kpis]');
     const trailCard = root?.querySelector('[data-engagement-trails]');
     const durationCard = root?.querySelector('[data-engagement-duration]');
@@ -254,7 +257,7 @@ export function renderDescriptiveEngagement({ root, users, trails, sessions = []
         return;
     }
 
-    const data = summarizeDescriptiveEngagement(users, trails || [], { sessions, days, range, knownTrails });
+    const data = summarizeDescriptiveEngagement(users, trails || [], { sessions, days, range, knownTrails, hikes });
     const trailsReady = trails !== null && !errors.trails;
     const top = data.topTrails[0];
     const participation = data.registeredUsers ? Math.round(data.engagedUsers / data.registeredUsers * 100) : 0;

@@ -420,7 +420,7 @@
 	.pf-danger:hover:not(:disabled) { background: #a93424; }
 
 	/* Edit profile */
-	.pf-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+	.pf-form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 16px; }
 	.pf-field { display: grid; gap: 6px; min-width: 0; }
 	.pf-field.wide { grid-column: 1 / -1; }
 	/* Current password only shows once the email is changed. */
