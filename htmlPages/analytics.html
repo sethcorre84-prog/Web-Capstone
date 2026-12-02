@@ -1531,6 +1531,8 @@
     }
     /* Descriptive period filter: a filter button opening a month picker. */
     .period-filter { position: relative; }
+    .panel-head .period-filter { margin-left: auto; }
+    .analytics-export-btn .fa-download { color: var(--accent-dark); }
     .period-filter-btn {
         display: inline-flex;
         align-items: center;
@@ -1978,6 +1980,16 @@
         font-weight: 700;
         text-align: right;
     }
+    /* Past period: what was actually reported, after the likelihood. */
+    .lk-row:has(.lk-actual) { grid-template-columns: 18px minmax(0, 1fr) minmax(44px, 90px) 38px 40px; }
+    .lk-actual { font-size: 11px; font-weight: 700; text-align: right; white-space: nowrap; }
+    .lk-actual.is-yes { color: #c8402f; }
+    .lk-actual.is-no { color: var(--text-muted); }
+    .lk-check { margin-top: 6px; font-size: 11px; line-height: 1.45; color: var(--text-secondary); }
+    /* Which moment the predictive and prescriptive panels stand at. */
+    .model-asof { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--text-secondary); background: var(--page-bg); border: 1px solid var(--border); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+    .model-asof.is-past { color: var(--accent-dark); background: var(--accent-light); border-color: var(--accent); }
+    .actual-note { margin-top: 4px; font-size: 11px; color: var(--text-secondary); }
 
     @media (max-width: 1080px) {
         .kpi-row {
@@ -2144,8 +2156,14 @@
           </button>
           <div class="period-menu" id="periodMenu" role="dialog" aria-label="Reporting period" hidden></div>
         </div>
+        <!-- The whole page (descriptive, predictive, prescriptive) for the
+             selected period, as PDF, Excel (a sheet per panel) or Word. -->
+        <button type="button" class="period-filter-btn analytics-export-btn" id="analyticsExportBtn" title="Download the full analytics report for the selected period">
+          <i class="fa-solid fa-download" aria-hidden="true"></i>
+          <span>Export</span>
+        </button>
       </div>
-      <p class="de-note">Everything below follows the selected period, hiking included.</p>
+      <p class="de-note">Everything on this page follows the selected period: this panel shows what happened in it; Predictive and Prescriptive stand at its end (now for the current period) and look at the 7 days after.</p>
       <div class="kpi-row de-kpis" data-engagement-kpis aria-live="polite" aria-busy="true">
         <div class="empty-state">Loading user engagement...</div>
       </div>
@@ -2187,10 +2205,11 @@
         <div class="section-head">
           <span class="section-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 17l6-6 4 4 7-7"/><path d="M17 8h4v4"/></svg></span>
           <h2>Predictive Analytics</h2>
+          <span class="model-asof" id="predictiveAsOf">Now</span>
         </div>
         <div class="section-body">
           <div class="sub-card">
-            <h3>Risk Forecast (Next 7 Days)</h3>
+            <h3 id="riskForecastTitle">Risk Forecast (Next 7 Days)</h3>
             <svg id="riskForecastChart" width="100%" height="230" viewBox="0 0 600 230" preserveAspectRatio="none" role="img" aria-label="Predicted risk score for the next seven days"></svg>
             <div class="risk-axis" id="riskForecastAxis"></div>
             <div style="margin-top:10px;color:var(--text-secondary);font-size:11.5px;line-height:1.5;" id="riskForecastNote">Loading forecast…</div>
@@ -2198,8 +2217,9 @@
 
           <div class="sub-card">
             <h3>Weather Impact Prediction</h3>
-            <div class="row"><span>Rain Probability (peak day)</span><span id="weatherProbability" class="val-muted">—</span></div>
-            <div class="row"><span>Expected Rainfall (7 days)</span><span id="weatherRainfall" class="val-muted">—</span></div>
+            <div class="card-sub" id="weatherImpactSub">(Next 7 Days)</div>
+            <div class="row"><span id="weatherProbabilityLabel">Rain Probability (peak day)</span><span id="weatherProbability" class="val-muted">—</span></div>
+            <div class="row"><span id="weatherRainfallLabel">Expected Rainfall (7 days)</span><span id="weatherRainfall" class="val-muted">—</span></div>
             <div class="row"><span>Impact on Trails</span><span id="weatherImpact" class="val-muted">—</span></div>
             <div class="row"><span>Affected Trails</span><span id="weatherAffectedTrails" class="val-muted">—</span></div>
             <a class="btn-outline" href="geomap.html">View Detailed Forecast</a>
@@ -2217,7 +2237,7 @@
               Hazard Likelihood Prediction
               <i class="fa-solid fa-circle-info card-info" id="hazardLikelihoodInfo" title="Loading…" aria-hidden="true"></i>
             </h3>
-            <div class="card-sub">(Next 7 Days)</div>
+            <div class="card-sub" id="hazardLikelihoodSub">(Next 7 Days)</div>
             <div id="hazardLikelihoodList"><div class="empty-state">Loading hazard history…</div></div>
             <a class="btn-outline" href="geomap.html">View Hazard Heatmap</a>
           </div>
@@ -2231,6 +2251,7 @@
           <span class="section-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg></span>
           <h2>Prescriptive Analytics</h2>
           <span class="ai-chip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3l2.1 4.6 4.9.6-3.6 3.4.9 4.9L12 14.9 7.7 16.5l.9-4.9L5 8.2l4.9-.6z"/></svg>Rule-based Recommendations</span>
+          <span class="model-asof" id="prescriptiveAsOf">Now</span>
         </div>
         <div class="section-body">
           <div class="sub-card sub-card--wide">
@@ -2292,10 +2313,12 @@
   import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
   // Ticking the action plan is an admin's save (Settings > Last Updated).
   import { updateDoc as savePlanTicks } from '../jsPages/firestore-tracked.js';
-  import { renderDescriptiveEngagement } from '../jsPages/descriptive-engagement.js';
+  import { renderDescriptiveEngagement, summarizeDescriptiveEngagement, formatEngagementDuration } from '../jsPages/descriptive-engagement.js';
+  // Export the whole page as PDF, Excel or Word (letterhead included).
+  import { openExportMenu } from '../jsPages/export-table.js';
   // Dated hikes on current trails, shared with the Dashboard and User Management.
   import { datedHikesOnTrails, hikesWithinDays } from '../jsPages/hike-events.js';
-  import { renderTrailUsagePrediction } from '../jsPages/trail-usage-prediction.js';
+  import { renderTrailUsagePrediction, predictTrailUsage } from '../jsPages/trail-usage-prediction.js';
   // The trail set every page counts from (Dashboard and Geomap too).
   import { isAppTrail } from '../jsPages/makiling-area.js';
   // Time limit, one retry and the last good forecast (weather-fetch.js).
@@ -2376,6 +2399,79 @@
 
   const DAY_MS = 24 * 60 * 60 * 1000;
 
+  /* ---------------- Model period (predictive + prescriptive) ----------------
+     The same filter sets the moment the predictive and prescriptive models
+     stand at ("as of"): now for the current month or year, the last moment
+     of a past one. They read only what was known then -- the hazards open at
+     that moment (rebuilt from each report's verified / resolved / rejected
+     times), the emergencies and closures of that moment, and the history
+     before it -- and forecast the 7 days after it, with the weather of those
+     days. For a past period those 7 days have already happened, so the
+     panels also show what actually did: the check on each prediction.
+
+     History behind the models: the 90 days before as-of for a month, the
+     whole year up to as-of for a year. */
+  let modelPeriodOverride = null;
+  const modelPeriod = () => modelPeriodOverride || period;
+  // Runs fn with the models set to period p (the published analysis is
+  // always made for the current month, whatever the filter shows).
+  const withModelPeriod = (p, fn) => {
+    const saved = modelPeriodOverride;
+    modelPeriodOverride = p;
+    try { return fn(); } finally { modelPeriodOverride = saved; }
+  };
+  const currentMonthPeriod = () => { const { year, month } = manilaYearMonth(); return monthPeriod(year, month); };
+  const isLive = () => modelPeriod().current;
+  const asOfMs = () => (isLive() ? Date.now() : modelPeriod().end.getTime() - 1);
+  const asOfDate = () => new Date(asOfMs());
+  const historyDays = () => (modelPeriod().kind === 'year'
+    ? Math.max(7, Math.ceil((asOfMs() - modelPeriod().start.getTime()) / DAY_MS))
+    : HISTORY_DAYS);
+  // Hikers per trail: the last 30 days for a month, the whole year for a year.
+  const trafficDays = () => (modelPeriod().kind === 'year' ? historyDays() : TRAIL_TRAFFIC_DAYS);
+  const manilaDayKey = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+  /* The 7 forecast days: from today (live), or the 7 days after a past
+     period. horizonStartMs is the first day's Manila midnight. */
+  const horizonStartMs = () => new Date(`${manilaDayKey(isLive() ? Date.now() : asOfMs() + 1)}T00:00:00+08:00`).getTime();
+  const horizonEndMs = () => horizonStartMs() + 7 * DAY_MS;
+  const shortDate = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Manila' });
+  // "Next 7 days" now, "Nov 1–7, 2026" for a past period.
+  const horizonLabel = () => {
+    if (isLive()) return 'Next 7 Days';
+    const start = horizonStartMs();
+    const end = horizonEndMs() - DAY_MS;
+    const sameMonth = manilaDayKey(start).slice(0, 7) === manilaDayKey(end).slice(0, 7);
+    return `${shortDate(start)}–${sameMonth ? manilaDayKey(end).slice(8).replace(/^0/, '') : shortDate(end)}, ${manilaDayKey(end).slice(0, 4)}`;
+  };
+  // "the next 7 days" / "the 7 days after Oct 31, 2026", inside sentences.
+  const horizonPhrase = () => (isLive() ? 'the next 7 days' : `the 7 days after ${shortDate(asOfMs())}, ${manilaDayKey(asOfMs()).slice(0, 4)}`);
+  const inHorizon = (date) => Boolean(date) && date.getTime() >= horizonStartMs() && date.getTime() < horizonEndMs();
+  // A past period's 7 forecast days are over once they end before now.
+  const horizonHappened = () => !isLive() && horizonEndMs() <= Date.now();
+
+  /* Weather for a past period: the rain recorded in the 3 days before the
+     forecast days and on the 7 days themselves (Open-Meteo archive, or the
+     forecast service for the last 3 months, which also covers days still to
+     come). Loaded when the period is picked; null while loading. */
+  const pastWeather = new Map();
+  const weatherKey = (p) => `${p.kind}-${p.year}-${p.month || 0}`;
+  const modelWeather = () => {
+    if (isLive()) return { forecast: state.forecast, pastRain: state.pastRain, error: Boolean(state.errors.forecast), recorded: false };
+    const entry = pastWeather.get(weatherKey(modelPeriod()));
+    return entry || { forecast: null, pastRain: null, error: false, recorded: true };
+  };
+  const forecastDays = () => modelWeather().forecast || [];
+
+  /* Every dated hike on current trails (hike-events.js), worked out once per
+     data change: thousands of hikes are read by several panels. */
+  let hikesMemo = { key: null, hikes: [] };
+  const allDatedHikes = () => {
+    const key = [state.users, state.hikeSessions, state.allTrails];
+    if (hikesMemo.key && key.every((value, index) => value === hikesMemo.key[index])) return hikesMemo.hikes;
+    hikesMemo = { key, hikes: datedHikesOnTrails(hikers(), state.hikeSessions, state.allTrails ?? null) };
+    return hikesMemo.hikes;
+  };
+
   const RAIN_DRIVEN_HAZARD = /landslide|flood|mud|slip|erosion|fallen|washout/i;
   const DISMISSED_STATUS = ['rejected', 'archived', 'resolved', 'closed', 'dismissed'];
   const CLOSED_EMERGENCY_STATUS = ['resolved', 'closed', 'completed', 'cancelled'];
@@ -2431,16 +2527,41 @@
   /* Every report still open: verified hazards and pending reports awaiting
      review. Only the risk scores read it, a pending report counting at
      pendingHazardFactor of a verified one. */
-  const openHazardReports = () => (state.hazards || []).filter((hazard) => !isDismissed(hazard));
+  /* Live, that is the report's status now; for a past period it is the
+     status it had at the as-of moment (reportStatusAt). */
+  const openHazardReports = () => (state.hazards || []).filter((hazard) => ['pending', 'verified'].includes(reportStatusAt(hazard)));
   /* Active hazards: VERIFIED and not yet resolved -- what the Hazard
      Reports page lists as Verified and the map shows. A pending report is
      not a confirmed hazard yet, so counts and recommendations name it
      separately ("awaiting review") rather than as active. */
-  const activeHazards = () => (state.hazards || []).filter((hazard) => reportStatusOf(hazard) === 'verified');
+  const activeHazards = () => (state.hazards || []).filter((hazard) => reportStatusAt(hazard) === 'verified');
 
-  const pendingHazards = () => (state.hazards || []).filter(
-    (hazard) => normalizeText(hazard.status ?? hazard.Status ?? 'pending').toLowerCase() === 'pending'
-  );
+  const pendingHazards = () => (state.hazards || []).filter((hazard) => reportStatusAt(hazard) === 'pending');
+
+  /* A report's status at the models' as-of moment. Now: its status. For a
+     past moment: not yet reported (null), else rejected / resolved /
+     verified from the times Hazard Reports stamps (rejectedAt, resolvedAt,
+     verifiedAt), else still pending then. A record without those times
+     (older data) keeps its status from its last update on. */
+  const msOf = (value) => { const date = toDate(value); return date ? date.getTime() : null; };
+  const reportStatusAt = (report) => {
+    const now = reportStatusOf(report);
+    if (isLive()) return now;
+    const t = asOfMs();
+    const created = reportDate(report);
+    if (!created || created.getTime() > t) return null;
+    const rejected = now === 'rejected' ? (msOf(report.rejectedAt) ?? msOf(report.archivedAt)) : null;
+    const resolved = msOf(report.resolvedAt);
+    const verified = msOf(report.verifiedAt);
+    if (rejected !== null && rejected <= t) return 'rejected';
+    if (resolved !== null && resolved <= t) return 'resolved';
+    if (verified !== null && verified <= t) return 'verified';
+    if (now !== 'pending' && rejected === null && resolved === null && verified === null) {
+      const updated = msOf(report.updatedAt);
+      return updated === null || updated <= t ? now : 'pending';
+    }
+    return 'pending';
+  };
 
   /* Open exactly as Emergency Monitoring (emergency.html statusOf) decides it:
      anything cancelled or resolved in any wording ("Rescued", "False alarm",
@@ -2450,16 +2571,32 @@
     return CLOSED_EMERGENCY_STATUS.includes(status)
       || /cancel|false alarm|dismiss|resolv|closed|complet|rescued|safe/.test(status);
   };
-  const activeEmergencies = () => (state.emergencies || []).filter((item) => !isClosedEmergency(item));
+  /* For a past moment: raised by then and not closed until after it. One
+     closed with no closing time recorded counts as closed then too. */
+  const activeEmergencies = () => (state.emergencies || []).filter((item) => {
+    if (isLive()) return !isClosedEmergency(item);
+    const t = asOfMs();
+    const raised = emergencyDate(item);
+    if (!raised || raised.getTime() > t) return false;
+    const closedAt = msOf(item.resolvedAt) ?? msOf(item.closedAt);
+    if (closedAt !== null) return closedAt > t;
+    return !isClosedEmergency(item);
+  });
 
   /* Active exactly as Advisories & Announcements (A&A.html) shows it:
      visible, status Active (not Scheduled, Expired or Archived), and not past
      its expiresAt -- A&A only writes "Expired" while someone has it open. */
   const activeAdvisories = () => (state.advisories || []).filter((item) => {
     if (item?.visible === false) return false;
-    if ((normalizeText(item?.status) || 'active').toLowerCase() !== 'active') return false;
     const expires = toDate(item?.expiresAt);
-    return !expires || expires.getTime() > Date.now();
+    if (isLive()) {
+      if ((normalizeText(item?.status) || 'active').toLowerCase() !== 'active') return false;
+      return !expires || expires.getTime() > Date.now();
+    }
+    // A past moment: in effect then (since expired or not), unless archived.
+    if (/archiv/.test(normalizeText(item?.status).toLowerCase())) return false;
+    const from = advisoryDate(item);
+    return Boolean(from) && from.getTime() <= asOfMs() && (!expires || expires.getTime() > asOfMs());
   });
 
   /* Hiker accounts only: users/{uid} also holds the guides and other roles
@@ -2482,9 +2619,16 @@
 
   const trailStatus = (trail) => normalizeText(trail?.Status || trail?.status) || 'Open';
 
-  const closedTrails = () => (state.trails || []).filter(
-    (trail) => trailStatus(trail).toLowerCase() !== 'open'
-  );
+  /* Closed at the models' moment. Trails keep only their latest status and
+     when it changed (StatusUpdatedAt): a trail closed after a past moment
+     was open then; one closed before it is taken as closed then. */
+  const isTrailClosed = (trail) => {
+    const closed = trailStatus(trail).toLowerCase() !== 'open';
+    if (isLive() || !closed) return closed;
+    const changed = msOf(trail?.StatusUpdatedAt);
+    return changed === null || changed <= asOfMs();
+  };
+  const closedTrails = () => (state.trails || []).filter(isTrailClosed);
 
   /* A hazard belongs to a trail the way Hazard Reports' trail filter decides
      it (hazardreport.html reportOnTrail): the trail's document id in
@@ -2513,7 +2657,7 @@
 
   /* Everything ever reported on a trail in the history window — what the trail
      does over time, rather than what is open on it right now. */
-  const trailHistory = (trail) => reportsWithin(HISTORY_DAYS).filter((report) => reportMatchesTrail(report, trail));
+  const trailHistory = (trail) => reportsWithin(historyDays()).filter((report) => reportMatchesTrail(report, trail));
 
   /* ---------------- Report statistics ---------------- */
 
@@ -2537,7 +2681,8 @@
     return 'unknown';
   };
 
-  const daysSince = (date) => (date ? (Date.now() - date.getTime()) / DAY_MS : null);
+  // Days from `date` to the models' as-of moment (now, or a past period's end).
+  const daysSince = (date) => (date ? (asOfMs() - date.getTime()) / DAY_MS : null);
 
   /* Reports that actually happened: rejected ones were judged false, so they
      are left out of every base rate and count. */
@@ -2550,8 +2695,9 @@
 
   /* Base rates need the real observation span: with only 10 days of records,
      dividing by 90 would understate how often a hazard appears. */
-  const observedSpanDays = (days = HISTORY_DAYS) => {
-    const dates = genuineReports().map(reportDate).filter(Boolean);
+  const observedSpanDays = (days = historyDays()) => {
+    // Only reports made by the as-of moment.
+    const dates = genuineReports().map(reportDate).filter((date) => date && daysSince(date) >= 0);
     if (!dates.length) return 0;
     const oldest = Math.max(...dates.map((date) => daysSince(date)));
     return Math.max(7, Math.min(days, Math.ceil(oldest) + 1));
@@ -2584,7 +2730,7 @@
 
   /* Sum of rainfall over the three days before `date`, from recorded past days
      and the forecast combined. */
-  const rainSeries = () => [...(state.pastRain || []), ...(state.forecast || [])];
+  const rainSeries = () => [...(modelWeather().pastRain || []), ...forecastDays()];
 
   const antecedentRain = (date) => rainSeries()
     .filter((day) => {
@@ -2603,7 +2749,7 @@
   /* One active report's contribution: severity × verified × recency. */
   const hazardWeight = (report) => {
     const severity = RISK_MODEL.hazardSeverityPoints[riskLevelKey(report)];
-    const verification = reportStatusOf(report) === 'pending' ? RISK_MODEL.pendingHazardFactor : 1;
+    const verification = reportStatusAt(report) === 'pending' ? RISK_MODEL.pendingHazardFactor : 1;
     return severity * verification * hazardRecencyFactor(report);
   };
 
@@ -2630,16 +2776,13 @@
 
   const dailyRisk = () => {
     const baseline = baselinePoints();
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
 
     const days = forecast.length
       ? forecast
-      : Array.from({ length: 7 }, (unused, index) => {
-        const date = new Date();
-        date.setHours(0, 0, 0, 0);
-        date.setDate(date.getDate() + index);
-        return { date, rainfall: null, probability: null };
-      });
+      : Array.from({ length: 7 }, (unused, index) => ({
+        date: new Date(horizonStartMs() + index * DAY_MS), rainfall: null, probability: null
+      }));
 
     const usage = usageByWeekday();
     /* A weekday counts as busy when it draws a quarter more traffic than an
@@ -2685,9 +2828,9 @@
      on a trail means more people exposed to its hazards, so the
      Trail-Specific Risk Forecast and its recommendation read it. */
   const TRAIL_TRAFFIC_DAYS = 30;
-  const hikersByTrail = (days = TRAIL_TRAFFIC_DAYS) => {
+  const hikersByTrail = (days = trafficDays()) => {
     const byTrail = new Map();
-    hikesWithinDays(datedHikesOnTrails(hikers(), state.hikeSessions, state.allTrails ?? null), days).forEach((hike) => {
+    hikesWithinDays(allDatedHikes(), days, asOfMs()).forEach((hike) => {
       hike.trailIds.forEach((id) => {
         if (!byTrail.has(id)) byTrail.set(id, new Set());
         byTrail.get(id).add(hike.uid);
@@ -2704,7 +2847,9 @@
        rule as every other hiker count on the website: the app's per-hike
        records, else each hiker's latest hike. A deleted trail's hikes
        drop out here too. */
-    datedHikesOnTrails(hikers(), state.hikeSessions, state.allTrails ?? null).forEach((hike) => {
+    /* Within the history window before the as-of moment, so a past period
+       reads the weekly pattern of its own time. */
+    hikesWithinDays(allDatedHikes(), historyDays(), asOfMs()).forEach((hike) => {
       counts[hike.date.getDay()] += 1;
       sampled += 1;
     });
@@ -2713,7 +2858,7 @@
 
     const reportCounts = [0, 0, 0, 0, 0, 0, 0];
     let reportSampled = 0;
-    reportsWithin(HISTORY_DAYS).forEach((report) => {
+    reportsWithin(historyDays()).forEach((report) => {
       const date = reportDate(report);
       if (!date) return;
       reportCounts[date.getDay()] += 1;
@@ -2731,7 +2876,7 @@
     { key: 'users', ready: hikers().length > 0 },
     { key: 'advisories', ready: Array.isArray(state.advisories) && state.advisories.length > 0 },
     { key: 'emergencies', ready: Array.isArray(state.emergencies) && state.emergencies.length > 0 },
-    { key: 'forecast', ready: Array.isArray(state.forecast) && state.forecast.length > 0 }
+    { key: 'forecast', ready: forecastDays().length > 0 }
   ];
 
   /* ---------------- Descriptive ---------------- */
@@ -2842,9 +2987,9 @@
      its observed rate per day (Poisson), raised for rain-driven types by the
      forecast. Shared by the prediction panel and the recommendations. */
   const hazardLikelihoods = () => {
-    const history = reportsWithin(HISTORY_DAYS);
+    const history = reportsWithin(historyDays());
     const span = observedSpanDays();
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
     const totalRain = forecast.reduce((sum, day) => sum + day.rainfall, 0);
     /* Rain-driven types reach double their base rate at 120 mm of rain. */
     const rainFactor = Math.min(totalRain / 120, 1);
@@ -2857,20 +3002,72 @@
       counts.set(type, (counts.get(type) || 0) + 1);
     });
 
+    /* Each type's rate per day blends three readings, tested against the
+       2024–2026 records week by week (the blend whose percentages matched
+       how often reports really came):
+         recent    its rate in the history window above;
+         seasonal  its rate in the same 5 weeks of the year one and two
+                   years earlier (centred on the forecast week, 52 weeks
+                   back so weekdays line up), scaled by how much reporting
+                   overall has changed since -- rainy months bring mud and
+                   landslides, dry months signage and wildlife;
+         long-run  its rate over all the history before as-of, which keeps
+                   a type that was quiet lately from reading as 0%.
+       With under a year of history there is no seasonal reading yet. */
+    const YEAR = 364 * DAY_MS;
+    const start = horizonStartMs();
+    const known = genuineReports().map((report) => ({ type: typeOf(report), at: reportDate(report)?.getTime() }))
+      .filter((item) => item.at !== undefined && item.at <= asOfMs());
+    const firstAt = known.length ? Math.min(...known.map((item) => item.at)) : null;
+    const between = (from, to) => known.filter((item) => item.at >= from && item.at < to);
+    const asOf = asOfMs();
+    const level = firstAt !== null && firstAt <= asOf - YEAR - 90 * DAY_MS
+      ? Math.min(4, Math.max(0.25, between(asOf - 90 * DAY_MS, asOf + 1).length / Math.max(1, between(asOf - YEAR - 90 * DAY_MS, asOf - YEAR + 1).length)))
+      : null;
+    const seasonalWindows = [1, 2]
+      .map((years) => [start - years * YEAR - 14 * DAY_MS, start - years * YEAR + 21 * DAY_MS])
+      .filter(([from]) => firstAt !== null && from >= firstAt);
+    const longRunDays = firstAt === null ? 0 : Math.max(30, (asOf - firstAt) / DAY_MS);
+    known.forEach((item) => { if (!counts.has(item.type)) counts.set(item.type, 0); });
+    const readingsOf = (type) => {
+      const recent = (counts.get(type) || 0) / span;
+      const longRun = longRunDays ? known.filter((item) => item.type === type).length / longRunDays : 0;
+      const seasonal = level !== null && seasonalWindows.length
+        ? seasonalWindows.reduce((sum, [from, to]) => sum + between(from, to).filter((item) => item.type === type).length / 35, 0) / seasonalWindows.length * level
+        : null;
+      const rate = seasonal === null ? 0.7 * recent + 0.3 * longRun : 0.45 * recent + 0.35 * seasonal + 0.2 * longRun;
+      return { recent, longRun, seasonal, rate };
+    };
+
+    /* For a past period, what was actually reported in the 7 forecast days
+       (genuine reports only), per type: the check on each likelihood. */
+    const checked = !isLive();
+    const actualByType = new Map();
+    if (checked) {
+      genuineReports().forEach((report) => {
+        if (!inHorizon(reportDate(report))) return;
+        const type = typeOf(report);
+        actualByType.set(type, (actualByType.get(type) || 0) + 1);
+      });
+    }
+
     const rows = [...counts.entries()]
       .map(([type, count]) => {
         const rainDriven = RAIN_DRIVEN_HAZARD.test(type);
-        const ratePerDay = (count / span) * (rainDriven ? 1 + rainFactor : 1);
+        const readings = readingsOf(type);
+        const ratePerDay = readings.rate * (rainDriven ? 1 + rainFactor : 1);
         return {
           type,
           count,
+          readings,
           rainDriven,
-          likelihood: Math.min(95, Math.round(chanceWithin(ratePerDay, 7) * 100))
+          likelihood: Math.min(95, Math.round(chanceWithin(ratePerDay, 7) * 100)),
+          actual: checked ? (actualByType.get(type) || 0) : null
         };
       })
       .sort((a, b) => b.likelihood - a.likelihood);
 
-    return { rows, history, span, totalRain, rainFactor };
+    return { rows, history, span, totalRain, rainFactor, checked, level, seasonalYears: seasonalWindows.length, actualTotal: [...actualByType.values()].reduce((s, n) => s + n, 0) };
   };
 
   /* ---------------- Renderers ---------------- */
@@ -3279,11 +3476,14 @@
 
   const renderCards = () => {
     const days = dailyRisk();
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
     const hasForecast = forecast.length > 0;
     const today = days[0];
+    const weather = modelWeather();
+    // "today" now; the first forecast day ("Nov 1") for a past period.
+    const firstDay = isLive() ? 'today' : `on ${shortDate(horizonStartMs())}`;
 
-    // Overall safety risk — today's score.
+    // Overall safety risk — the first forecast day's score.
     if (state.hazards === null && !hasForecast) {
       setValueCard('overallRiskValue', '—', true);
       setText('overallRiskHint', 'Loading live data…');
@@ -3293,20 +3493,20 @@
         `${activeHazards().length} verified hazard${activeHazards().length === 1 ? '' : 's'}${pendingNote(pendingHazards().length)}`,
         `${activeEmergencies().length} emergency alert${activeEmergencies().length === 1 ? '' : 's'}`
       ];
-      if (hasForecast) parts.push(`${today.rainfall.toFixed(0)} mm rain today`);
-      setText('overallRiskHint', `Score ${today.score}/100 — ${parts.join(' · ')}`);
+      if (hasForecast) parts.push(`${today.rainfall.toFixed(0)} mm rain ${firstDay}`);
+      setText('overallRiskHint', `${isLive() ? '' : `As of ${shortDate(asOfMs())} · `}Score ${today.score}/100 — ${parts.join(' · ')}`);
     }
 
     const icon = document.getElementById('overallRiskIcon');
     icon.className = `card-icon${today.bucket === 'high' ? ' danger' : today.bucket === 'moderate' ? ' warn' : ''}`;
 
-    // Weather risk — driven entirely by the live forecast.
-    if (state.errors.forecast) {
+    // Weather risk — the forecast now, the recorded rain for a past period.
+    if (weather.error) {
       setValueCard('weatherRiskValue', 'Unavailable', true);
-      setText('weatherRiskHint', 'Forecast service could not be reached.');
+      setText('weatherRiskHint', 'Weather service could not be reached.');
     } else if (!hasForecast) {
       setValueCard('weatherRiskValue', '—', true);
-      setText('weatherRiskHint', 'Loading forecast…');
+      setText('weatherRiskHint', isLive() ? 'Loading forecast…' : 'Loading recorded weather…');
     } else {
       const peak = forecast.reduce((best, day) => (day.rainfall > best.rainfall ? day : best), forecast[0]);
       const totalRain = forecast.reduce((sum, day) => sum + day.rainfall, 0);
@@ -3315,8 +3515,8 @@
       setText(
         'weatherRiskHint',
         peak.rainfall > 0
-          ? `Peak ${peak.rainfall.toFixed(0)} mm on ${formatDay(peak.date)} · ${totalRain.toFixed(0)} mm over 7 days`
-          : 'No rainfall expected in the next 7 days'
+          ? `Peak ${peak.rainfall.toFixed(0)} mm on ${formatDay(peak.date)}${isLive() ? '' : ` ${formatDate(peak.date)}`} · ${totalRain.toFixed(0)} mm over ${isLive() ? '7 days' : horizonLabel()}`
+          : `No rainfall ${isLive() ? 'expected in the next 7 days' : `recorded in ${horizonLabel()}`}`
       );
     }
 
@@ -3342,7 +3542,7 @@
     const inputs = availableInputs();
     const ready = inputs.filter((input) => input.ready).length;
     const span = observedSpanDays();
-    const historyCount = reportsWithin(HISTORY_DAYS).length;
+    const historyCount = reportsWithin(historyDays()).length;
     const coverage = ready / inputs.length;
     const depth = Math.min(1, span / 30);
     const volume = Math.min(1, historyCount / 20);
@@ -3358,6 +3558,10 @@
     const chart = document.getElementById('riskForecastChart');
     const axis = document.getElementById('riskForecastAxis');
     const days = dailyRisk();
+    setText('riskForecastTitle', `Risk Forecast (${horizonLabel()})`);
+    // Past period: the hazard reports actually made on each forecast day.
+    const reportedOn = (date) => (isLive() ? null : genuineReports()
+      .filter((report) => manilaDayKey(reportDate(report)?.getTime() ?? 0) === manilaDayKey(date.getTime() + 12 * 60 * 60 * 1000)).length);
 
     /* The scale stays 0-100 so the moderate and high guide lines keep their
        meaning. A week's scores usually sit inside a narrow band, so it is
@@ -3398,7 +3602,10 @@
           baseline.hazardPoints > 0 ? `Open hazards: ${activeHazards().length} verified${pendingNote(pendingHazards().length)} → ${points1(baseline.hazardPoints)}` : '',
           baseline.emergencyPoints > 0 ? `Open emergencies: ${activeEmergencies().length} → ${points1(baseline.emergencyPoints)}` : '',
           baseline.closurePoints > 0 ? `Closed trails: ${closedTrails().length} → ${points1(baseline.closurePoints)}` : '',
-          day.busy ? `Busier-than-average day → ${points1(day.exposurePoints)}` : ''
+          day.busy ? `Busier-than-average day → ${points1(day.exposurePoints)}` : '',
+          !isLive() && day.date.getTime() < Date.now()
+            ? `What happened: ${reportedOn(day.date)} hazard report${reportedOn(day.date) === 1 ? '' : 's'} that day${hasRain ? `, ${day.rainfall.toFixed(1)} mm of rain recorded` : ''}`
+            : ''
         ]
       };
       const colLeft = Math.max(0, point.x - step / 2);
@@ -3424,14 +3631,14 @@
     const peak = days.reduce((best, day) => (day.score > best.score ? day : best), days[0]);
     const note = document.getElementById('riskForecastNote');
 
-    if (!state.forecast && state.hazards === null) {
+    if (!modelWeather().forecast && state.hazards === null) {
       note.textContent = 'Loading forecast…';
       return;
     }
 
     if (peak.score === 0) {
-      note.textContent = state.errors.forecast
-        ? 'No active hazards, emergencies, or trail closures recorded. Rainfall could not be included — the forecast service is unavailable.'
+      note.textContent = modelWeather().error
+        ? 'No active hazards, emergencies, or trail closures recorded. Rainfall could not be included — the weather service is unavailable.'
         : 'No risk drivers recorded — no active hazards, emergencies, trail closures, or rainfall in the forecast.';
       return;
     }
@@ -3442,11 +3649,21 @@
     if (baseline.emergencyPoints > 0) drivers.push(`${activeEmergencies().length} active emergency alert(s)`);
     if (baseline.closurePoints > 0) drivers.push(`${closedTrails().length} closed trail(s)`);
 
-    note.textContent = `Risk peaks at ${bucketLabel(peak.bucket)} (${peak.score}/100) on ${formatDay(peak.date)}, ${formatDate(peak.date)}${drivers.length ? `, driven by ${drivers.join(', ')}.` : '.'}`;
+    let check = '';
+    if (!isLive()) {
+      const happened = days.filter((day) => day.date.getTime() < Date.now());
+      const reported = happened.reduce((sum, day) => sum + reportedOn(day.date), 0);
+      const peakReports = happened.length ? reportedOn(peak.date) : 0;
+      check = happened.length
+        ? ` What happened: ${reported} hazard report${reported === 1 ? '' : 's'} over ${happened.length === 7 ? 'those 7 days' : `the ${happened.length} day${happened.length === 1 ? '' : 's'} so far`}, ${peakReports} on the riskiest day. Hover a day to compare.`
+        : '';
+    }
+    note.textContent = `${isLive() ? '' : `As of ${shortDate(asOfMs())}: `}Risk peaks at ${bucketLabel(peak.bucket)} (${peak.score}/100) on ${formatDay(peak.date)}, ${formatDate(peak.date)}${drivers.length ? `, driven by ${drivers.join(', ')}.` : '.'}${check}`;
   };
 
   const renderWeatherImpact = () => {
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
+    const weather = modelWeather();
     const setRow = (id, value, muted, tip) => {
       const element = document.getElementById(id);
       if (!element) return;
@@ -3455,8 +3672,12 @@
       setTip(element.closest('.row'), muted ? null : tip);
     };
     const dayLabel = (day) => `${formatDay(day.date)}, ${formatDate(day.date)}`;
+    setText('weatherImpactSub', isLive() ? '(Next 7 Days)' : `(${horizonLabel()} · rain as recorded)`);
+    // A past period has no rain chance, only what fell: its rainy days.
+    setText('weatherProbabilityLabel', isLive() ? 'Rain Probability (peak day)' : 'Days with rain (1 mm or more)');
+    setText('weatherRainfallLabel', isLive() ? 'Expected Rainfall (7 days)' : 'Recorded Rainfall (7 days)');
 
-    if (state.errors.forecast) {
+    if (weather.error) {
       setRow('weatherProbability', 'Unavailable', true);
       setRow('weatherRainfall', 'Unavailable', true);
       setRow('weatherImpact', 'Unavailable', true);
@@ -3470,15 +3691,24 @@
       const peakRain = Math.max(...forecast.map((day) => day.rainfall));
       const impact = peakRain >= 50 ? 'High' : peakRain >= 15 ? 'Moderate' : 'Low';
       const peakRainDay = forecast.find((day) => day.rainfall === peakRain);
-      setRow('weatherProbability', `${Math.round(peakProbability)}%`, false, {
-        title: 'Chance of rain, next 7 days',
-        lines: forecast.map((day) => `${dayLabel(day)}: ${Math.round(day.probability || 0)}%`)
-      });
+      if (isLive()) {
+        setRow('weatherProbability', `${Math.round(peakProbability)}%`, false, {
+          title: 'Chance of rain, next 7 days',
+          lines: forecast.map((day) => `${dayLabel(day)}: ${Math.round(day.probability || 0)}%`)
+        });
+      } else {
+        // A past period has no rain chance, only what fell: its rainy days.
+        const rainy = forecast.filter((day) => day.rainfall >= 1);
+        setRow('weatherProbability', `${rainy.length} / ${forecast.length}`, false, {
+          title: `Days with rain, ${horizonLabel()}`,
+          lines: forecast.map((day) => `${dayLabel(day)}: ${day.rainfall.toFixed(1)} mm`)
+        });
+      }
       setRow('weatherRainfall', `${totalRain.toFixed(0)} mm`, false, {
-        title: 'Forecast rainfall, next 7 days',
+        title: isLive() ? 'Forecast rainfall, next 7 days' : `Recorded rainfall, ${horizonLabel()}`,
         lines: [
-          ...forecast.map((day) => `${dayLabel(day)}: ${day.rainfall.toFixed(1)} mm`),
-          'Source: Open-Meteo forecast for Mount Makiling'
+          ...forecast.map((day) => `${dayLabel(day)}: ${day.rainfall.toFixed(1)} mm${day.future ? ' (forecast)' : ''}`),
+          isLive() ? 'Source: Open-Meteo forecast for Mount Makiling' : 'Source: Open-Meteo recorded weather for Mount Makiling'
         ]
       });
       setRow('weatherImpact', impact, false, {
@@ -3497,9 +3727,7 @@
     } else if (!trails.length) {
       setRow('weatherAffectedTrails', 'No trails yet', true);
     } else {
-      const affectedTrails = trails.filter((trail) =>
-        trailStatus(trail).toLowerCase() !== 'open' || hazardsOnTrail(trail).length > 0
-      );
+      const affectedTrails = trails.filter((trail) => isTrailClosed(trail) || hazardsOnTrail(trail).length > 0);
       const affected = affectedTrails.length;
       setRow('weatherAffectedTrails', `${affected} / ${trails.length}`, false, {
         title: 'Trails closed or carrying active hazards',
@@ -3508,7 +3736,7 @@
             const name = trailName(trail);
             const count = hazardsOnTrail(trail).length;
             const reasons = [];
-            if (trailStatus(trail).toLowerCase() !== 'open') reasons.push(trailStatus(trail).toLowerCase());
+            if (isTrailClosed(trail)) reasons.push(trailStatus(trail).toLowerCase());
             if (count) reasons.push(`${count} active hazard${count === 1 ? '' : 's'}`);
             return `${name}: ${reasons.join(', ')}`;
           }).concat(affectedTrails.length > 6 ? [`+${affectedTrails.length - 6} more`] : [])
@@ -3525,7 +3753,12 @@
       // Every hike, app and imported dummy data alike (hike-events.js).
       sessions: state.hikeSessions,
       knownTrails: state.allTrails ?? null,
-      errors: state.errors
+      errors: state.errors,
+      hikes: state.users === null ? null : allDatedHikes(),
+      // Stands at the models' moment: now, or a past period's last day, and
+      // then forecasts the 7 days after it and shows what actually happened.
+      now: asOfDate(),
+      past: !isLive()
     });
   };
 
@@ -3537,10 +3770,11 @@
       return;
     }
 
-    const { rows: allRows, history, span, totalRain, rainFactor } = hazardLikelihoods();
+    const { rows: allRows, history, span, totalRain, rainFactor, checked, level, seasonalYears } = hazardLikelihoods();
+    setText('hazardLikelihoodSub', `(${horizonLabel()})`);
 
     if (!history.length) {
-      list.innerHTML = `<div class="empty-state">No hazard reports in the last ${HISTORY_DAYS} days. Likelihoods are calculated from how often each hazard type is reported.</div>`;
+      list.innerHTML = `<div class="empty-state">No hazard reports in the ${historyDays()} days before ${isLive() ? 'today' : shortDate(asOfMs())}. Likelihoods are calculated from how often each hazard type is reported.</div>`;
       return;
     }
 
@@ -3571,9 +3805,13 @@
       setTip(info, {
         title: 'How these likelihoods are worked out',
         lines: [
-          `Chance of at least one report in the next 7 days, from ${history.length} report${history.length === 1 ? '' : 's'} over ${span} observed day${span === 1 ? '' : 's'}.`,
-          rainFactor > 0 ? `Rain-driven types are raised for ${totalRain.toFixed(0)} mm of forecast rain.` : 'No rain is forecast, so no type is raised for weather.',
-          'Capped at 95%, since no forecast is certain.'
+          `Chance of at least one report in ${horizonPhrase()}, from ${history.length} report${history.length === 1 ? '' : 's'} over ${span} observed day${span === 1 ? '' : 's'} before ${isLive() ? 'today' : shortDate(asOfMs())}.`,
+          level !== null
+            ? `Blends each type's recent rate (45%), its rate in the same weeks of the past ${seasonalYears === 1 ? 'year' : `${seasonalYears} years`} scaled ×${level.toFixed(2)} for the change in reporting (35%), and its long-run rate (20%).`
+            : "Blends each type's recent rate (70%) with its long-run rate (30%); a seasonal reading needs a year of history.",
+          rainFactor > 0 ? `Rain-driven types are raised for ${totalRain.toFixed(0)} mm of ${isLive() ? 'forecast' : 'recorded'} rain.` : `No rain ${isLive() ? 'is forecast' : 'was recorded'}, so no type is raised for weather.`,
+          'Capped at 95%, since no forecast is certain.',
+          checked ? 'Past period: the figure after each bar is how many were actually reported in those 7 days.' : ''
         ]
       });
     }
@@ -3582,26 +3820,38 @@
       const active = activeHazards().filter((hazard) => typeOf(hazard) === row.type).length;
       const pastOfType = history.filter((hazard) => typeOf(hazard) === row.type);
       return {
-        title: `${row.type} · ${row.likelihood}% in the next 7 days`,
+        title: `${row.type} · ${row.likelihood}% in ${horizonPhrase()}`,
         lines: [
-          `${row.count} report${row.count === 1 ? '' : 's'} in ${span} observed day${span === 1 ? '' : 's'} (about 1 every ${(span / row.count).toFixed(1)} days)`,
+          `Recent: ${row.count} report${row.count === 1 ? '' : 's'} in ${span} observed day${span === 1 ? '' : 's'}${row.count ? ` (about 1 every ${(span / row.count).toFixed(1)} days)` : ''}`,
+          row.readings.seasonal !== null ? `Same weeks in earlier years: about ${(row.readings.seasonal * 7).toFixed(1)} per week (after the change in reporting)` : '',
+          `Long-run: about ${(row.readings.longRun * 7).toFixed(1)} per week`,
           row.rainDriven
-            ? (rainFactor > 0 ? `Rain-driven: raised ×${(1 + rainFactor).toFixed(2)} for ${totalRain.toFixed(0)} mm of forecast rain` : 'Rain-driven, but no rain is forecast')
-            : 'Not rain-driven, so the forecast does not change it',
-          `Active right now: ${active}`,
-          pastOfType.length ? `Trails: ${topOf(pastOfType, reportTrailLabel)}` : ''
+            ? (rainFactor > 0 ? `Rain-driven: raised ×${(1 + rainFactor).toFixed(2)} for ${totalRain.toFixed(0)} mm of ${isLive() ? 'forecast' : 'recorded'} rain` : `Rain-driven, but no rain ${isLive() ? 'is forecast' : 'was recorded'}`)
+            : 'Not rain-driven, so the weather does not change it',
+          `Active ${isLive() ? 'right now' : `on ${shortDate(asOfMs())}`}: ${active}`,
+          pastOfType.length ? `Trails: ${topOf(pastOfType, reportTrailLabel)}` : '',
+          row.actual !== null ? `What happened: ${row.actual} report${row.actual === 1 ? '' : 's'} in ${horizonLabel()}${horizonHappened() ? '' : ' (so far)'}` : ''
         ]
       };
     };
+
+    // Past period: did each type turn up? Hits for likely types (50%+) and
+    // quiet weeks for unlikely ones both count as the forecast being right.
+    const actualMark = (row) => (row.actual === null ? ''
+      : `<span class="lk-actual ${row.actual > 0 ? 'is-yes' : 'is-no'}" title="Actually reported in ${escapeHtml(horizonLabel())}">${row.actual > 0 ? `✓ ${row.actual}` : '✗ 0'}</span>`);
+    const right = rows.filter((row) => row.actual !== null && ((row.likelihood >= 50) === (row.actual > 0))).length;
+    const checkNote = checked
+      ? `<div class="lk-check">Check against what happened in ${escapeHtml(horizonLabel())}${horizonHappened() ? '' : ' (so far)'}: ${right} of ${rows.length} type${rows.length === 1 ? '' : 's'} went the way the forecast leaned (50%+ → reported, under 50% → not).</div>`
+      : '';
 
     list.innerHTML = rows.map((row) => `
       <div class="lk-row"${tipAttr(likelihoodTip(row))}>
         <span class="lk-icon ${hazardIcon(row.type).tone}" aria-hidden="true"><i class="fa-solid ${hazardIcon(row.type).icon}"></i></span>
         <span class="lk-name">${escapeHtml(row.type)}</span>
         <span class="lk-track"><span class="lk-fill ${likelihoodBand(row.likelihood)}" style="width:${Math.max(6, row.likelihood)}%"></span></span>
-        <span class="lk-value">${row.likelihood}%</span>
+        <span class="lk-value">${row.likelihood}%</span>${actualMark(row)}
       </div>
-    `).join('') + lowDataHtml(history.length, 'past report');
+    `).join('') + checkNote + lowDataHtml(history.length, 'past report');
   };
 
   const renderTrailRisk = () => {
@@ -3617,7 +3867,7 @@
       return;
     }
 
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
     const peakRain = forecast.length ? Math.max(...forecast.map((day) => day.rainfall)) : 0;
     const weatherPoints = Math.min(peakRain * RISK_MODEL.rainfallPointsPerMm, RISK_MODEL.rainfallMaxPoints);
     const span = observedSpanDays();
@@ -3631,7 +3881,7 @@
       const name = trailName(trail);
       const trailHikers = hikersOn(trail);
       const trafficPoints = mostHikers ? RISK_MODEL.busyDayPoints * trailHikers / mostHikers : 0;
-      const closed = trailStatus(trail).toLowerCase() !== 'open';
+      const closed = isTrailClosed(trail);
       const active = hazardsOnTrail(trail);
       const pendingHere = pendingOnTrail(trail);
       const history = trailHistory(trail);
@@ -3664,7 +3914,9 @@
         active,
         hikers: trailHikers,
         points: { hazards: hazardPoints, recurrence: recurrencePoints, weather: weatherShare, traffic: trafficPoints, closed: closed ? 20 : 0 },
-        rainShare
+        rainShare,
+        // Past period: genuine reports on this trail in the 7 forecast days.
+        actual: isLive() ? null : genuineReports().filter((report) => inHorizon(reportDate(report)) && reportMatchesTrail(report, trail)).length
       };
     }).sort((a, b) => b.score - a.score);
 
@@ -3682,25 +3934,34 @@
         lines: [
           `Open hazards: ${row.hazardCount} verified${row.hazardCount ? ` (${topOf(row.active, typeOf)})` : ''}${pendingNote(row.pendingCount)} → ${pts(row.points.hazards)}`,
           `History: ${row.historyCount} report${row.historyCount === 1 ? '' : 's'} in ${span} days, ${row.recurrence}% chance of another within 7 days → ${pts(row.points.recurrence)}`,
-          `Weather: ${peakRain.toFixed(0)} mm peak day, ${Math.round(row.rainShare * 100)}% of its history rain-driven → ${pts(row.points.weather)}`,
-          `Hikers: ${row.hikers} in the last ${TRAIL_TRAFFIC_DAYS} days → ${pts(row.points.traffic)}`,
-          row.closed ? `Trail closed → ${pts(row.points.closed)}` : 'Trail open'
+          `Weather: ${peakRain.toFixed(0)} mm peak day${isLive() ? '' : ' (recorded)'}, ${Math.round(row.rainShare * 100)}% of its history rain-driven → ${pts(row.points.weather)}`,
+          `Hikers: ${row.hikers} in the ${trafficDays()} days before ${isLive() ? 'today' : shortDate(asOfMs())} → ${pts(row.points.traffic)}`,
+          row.closed ? `Trail closed → ${pts(row.points.closed)}` : 'Trail open',
+          row.actual !== null ? `What happened: ${row.actual} hazard report${row.actual === 1 ? '' : 's'} on it in ${horizonLabel()}` : ''
         ]
       };
+      if (row.actual !== null) notes.push(`${row.actual} reported in ${horizonLabel()}`);
       return `
       <div class="row"${tipAttr(tip)}>
         <span>${escapeHtml(row.name)}${notes.length ? ` <span style="color:var(--text-muted)">(${escapeHtml(notes.join(' · '))})</span>` : ''}</span>
         <span class="tag ${bucketTag(row.bucket)}">${bucketLabel(row.bucket)}</span>
       </div>
     `;
-    }).join('');
+    }).join('') + (isLive() || rows.length < 2 ? '' : (() => {
+      /* Did the riskier trails get more reports? Rank order of score vs
+         what was reported in the 7 days. */
+      const top = rows.slice(0, Math.ceil(rows.length / 2));
+      const bottom = rows.slice(Math.ceil(rows.length / 2));
+      const avg = (list) => (list.length ? list.reduce((s, r) => s + r.actual, 0) / list.length : 0);
+      return `<div class="actual-note">Check: the higher-risk half averaged ${avg(top).toFixed(1)} new report(s) per trail in ${escapeHtml(horizonLabel())}, the lower-risk half ${avg(bottom).toFixed(1)}.</div>`;
+    })());
   };
 
   /* Rules-based prescriptions: each condition below is read from live data, so
      an empty database produces an empty action list rather than filler. */
   const buildRecommendations = () => {
     const actions = [];
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
     const hazards = activeHazards();
     const pending = pendingHazards();
     const emergencies = activeEmergencies();
@@ -3747,7 +4008,7 @@
       // Most open hazards first; on a tie, the trail more hikers use.
       .sort((a, b) => b.count - a.count || b.hikers - a.hikers)[0];
     const exposed = (trail) => (trail.hikers
-      ? ` ${trail.hikers} hiker${trail.hikers === 1 ? '' : 's'} used it in the last ${TRAIL_TRAFFIC_DAYS} days.`
+      ? ` ${trail.hikers} hiker${trail.hikers === 1 ? '' : 's'} used it in the last ${trafficDays()} days.`
       : '');
 
     if (busiestTrail && busiestTrail.count >= 2) {
@@ -3782,7 +4043,7 @@
     /* Verified but never resolved: either the hazard is still out there, or it
        was cleared and nobody closed the record. */
     const staleVerified = hazards.filter(
-      (report) => reportStatusOf(report) === 'verified' && (daysSince(reportDate(report)) ?? 0) > 14
+      (report) => (daysSince(reportDate(report)) ?? 0) > 14
     );
     if (staleVerified.length) {
       actions.push({
@@ -3838,9 +4099,9 @@
     }
 
     if (usage.sampled) {
+      // The 7 forecast days (from today, or after a past period).
       const upcoming = Array.from({ length: 7 }, (unused, index) => {
-        const date = new Date();
-        date.setDate(date.getDate() + index);
+        const date = new Date(horizonStartMs() + index * DAY_MS + 12 * 60 * 60 * 1000);
         return { date, count: usage.counts[date.getDay()] };
       });
       const peak = upcoming.reduce((best, day) => (day.count > best.count ? day : best), upcoming[0]);
@@ -3870,7 +4131,7 @@
     const expiringSoon = advisories.filter((advisory) => {
       const expires = toDate(advisory.expiresAt);
       if (!expires) return false;
-      const hoursLeft = (expires.getTime() - Date.now()) / (60 * 60 * 1000);
+      const hoursLeft = (expires.getTime() - asOfMs()) / (60 * 60 * 1000);
       return hoursLeft > 0 && hoursLeft <= 48;
     });
     if (expiringSoon.length && todayScore >= RISK_MODEL.moderateThreshold) {
@@ -3908,13 +4169,16 @@
 
     // The list shows the last published analysis, not the live data, so it
     // (and its notification) only changes when the analysis is refreshed.
-    if (!published.record) {
+    // A past period instead shows the analysis rebuilt from the data as of
+    // its end (pastAnalysis), which is never published.
+    const record = isLive() ? published.record : pastAnalysis();
+    if (!record) {
       list.innerHTML = `<div class="empty-state">${published.loaded ? 'No analysis yet. Click Refresh analysis to run the first one.' : 'Loading recommendations…'}</div>`;
       renderSummary();
       return;
     }
 
-    const actions = Array.isArray(published.record.actions) ? published.record.actions : [];
+    const actions = Array.isArray(record.actions) ? record.actions : [];
     const counts = {
       high: actions.filter((action) => action.priority === 'high').length,
       med: actions.filter((action) => action.priority === 'med').length,
@@ -3932,7 +4196,7 @@
             <div class="meta">${escapeHtml(action.meta)}</div>
             <details class="action-report">
               <summary>Read report</summary>
-              <div class="action-report-body">${actionNarrative(action, published.record)}</div>
+              <div class="action-report-body">${actionNarrative(action, record)}</div>
             </details>
           </div>
           <span class="tag ${action.priority}"${tipAttr({
@@ -3940,12 +4204,12 @@
             lines: [
               PRIORITY_NARRATIVE[action.priority],
               action.meta,
-              `From the analysis of ${formatPortalDateTime(publishedAt())}`
+              isLive() ? `From the analysis of ${formatPortalDateTime(publishedAt())}` : `Rebuilt from the data as of ${shortDate(asOfMs())}, ${manilaDayKey(asOfMs()).slice(0, 4)}`
             ]
           })}>${PRIORITY_LABEL[action.priority] || 'Low'} Priority</span>
         </div>
       `).join('')
-      : '<div class="empty-state">No actions recommended. No active hazards, emergency alerts, trail closures, or heavy rainfall were found in the current data.</div>';
+      : `<div class="empty-state">No actions recommended. No active hazards, emergency alerts, trail closures, or heavy rainfall were found in the ${isLive() ? 'current data' : `data as of ${escapeHtml(shortDate(asOfMs()))}`}.</div>`;
 
     renderSummary();
   };
@@ -3954,9 +4218,59 @@
      analysis's actions -- the same ticks as the Action Plan
      (prescriptiveHistory/{date}.planDone) -- per priority, and when that
      analysis was made. The ring fills as actions are ticked done. */
+  /* A past period's recommendations: the same rules run on the data as of
+     the period's end. Read-only -- nothing is published or ticked. */
+  const pastAnalysis = () => {
+    const first = dailyRisk()[0];
+    return { actions: buildRecommendations(), riskScore: first.score, riskLevel: bucketLabel(first.bucket) };
+  };
+
+  /* What happened in the 7 days after a past period, to set beside what was
+     recommended: new genuine hazard reports, emergencies raised, and hikes. */
+  const pastOutcome = () => {
+    const reports = genuineReports().filter((report) => inHorizon(reportDate(report)));
+    const emergencies = (state.emergencies || []).filter((item) => inHorizon(emergencyDate(item)));
+    const hikes = allDatedHikes().filter((hike) => inHorizon(hike.date));
+    return { reports: reports.length, emergencies: emergencies.length, hikes: hikes.length, topTrail: topOf(reports, reportTrailLabel, 1) };
+  };
+
+  const renderPastSummary = () => {
+    const record = pastAnalysis();
+    const actions = record.actions;
+    const circle = document.getElementById('actionsSummaryCircle');
+    const hole = 'radial-gradient(closest-side, var(--card-bg) 63%, transparent 64%)';
+    circle.textContent = String(actions.length);
+    circle.style.background = `${hole}, conic-gradient(var(--accent) 0 100%)`;
+    setText('actionsSummaryCaption', `Action${actions.length === 1 ? '' : 's'} recommended as of ${shortDate(asOfMs())}`);
+    const pillIds = { high: 'highPriorityCount', med: 'medPriorityCount', low: 'lowPriorityCount' };
+    Object.entries(pillIds).forEach(([priority, id]) => {
+      const mine = actions.filter((action) => action.priority === priority);
+      setText(id, `${mine.length} ${PRIORITY_LABEL[priority]} Priority`);
+      setTip(document.getElementById(id)?.closest('.card-pill'), mine.length
+        ? { title: `${PRIORITY_LABEL[priority]} priority`, lines: mine.map((action) => `• ${action.title}`) }
+        : null);
+    });
+    const outcome = pastOutcome();
+    const happened = horizonHappened() ? '' : ' (so far)';
+    document.getElementById('actionsSummaryWhen').textContent =
+      `Rebuilt from the data as of ${shortDate(asOfMs())}, ${manilaDayKey(asOfMs()).slice(0, 4)} (risk ${record.riskLevel}, ${record.riskScore}/100). `
+      + `What followed in ${horizonLabel()}${happened}: ${outcome.reports} hazard report${outcome.reports === 1 ? '' : 's'}`
+      + `${outcome.topTrail ? ` (most on ${outcome.topTrail})` : ''}, ${outcome.emergencies} emergenc${outcome.emergencies === 1 ? 'y' : 'ies'}, ${outcome.hikes.toLocaleString()} hikes.`;
+    setTip(circle, {
+      title: `${actions.length} action${actions.length === 1 ? '' : 's'} for ${modelPeriod().name}`,
+      lines: ['The rules run on the hazards, emergencies, closures and weather as they stood then.', 'Ticking the action plan is only for the current analysis.']
+    });
+    const planButton = document.getElementById('viewActionPlanBtn');
+    planButton.disabled = true;
+    planButton.title = 'The action plan is for the current analysis. Pick This month to tick actions.';
+  };
+
   const renderSummary = () => {
+    if (!isLive()) { renderPastSummary(); return; }
     const record = published.record;
     const actions = record && Array.isArray(record.actions) ? record.actions : [];
+    document.getElementById('viewActionPlanBtn').disabled = false;
+    document.getElementById('viewActionPlanBtn').title = '';
     const circle = document.getElementById('actionsSummaryCircle');
     const when = document.getElementById('actionsSummaryWhen');
     const pillIds = { high: 'highPriorityCount', med: 'medPriorityCount', low: 'lowPriorityCount' };
@@ -4211,10 +4525,12 @@
     const inputsText = document.getElementById('modelInputsText');
 
     const hazards = activeHazards();
-    const forecast = state.forecast || [];
+    const forecast = forecastDays();
     const days = dailyRisk();
     const trails = state.trails || [];
     const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+    const live = isLive();
+    const asOfText = `${shortDate(asOfMs())}, ${manilaDayKey(asOfMs()).slice(0, 4)}`;
 
     /* Four short points, each a headline and one plain sentence on what it
        means for hikers. */
@@ -4233,9 +4549,9 @@
       points.push({
         icon: 'fa-cloud-rain',
         tone: wettest.rainfall >= 50 ? 'red' : wettest.rainfall >= 15 ? 'amber' : 'blue',
-        headline: totalRain > 0
-          ? `${totalRain.toFixed(0)} mm of rain expected this week`
-          : 'No rain expected this week',
+        headline: live
+          ? (totalRain > 0 ? `${totalRain.toFixed(0)} mm of rain expected this week` : 'No rain expected this week')
+          : (totalRain > 0 ? `${totalRain.toFixed(0)} mm of rain fell in ${horizonLabel()}` : `No rain fell in ${horizonLabel()}`),
         text: totalRain > 0
           ? `Wettest day: ${formatDay(wettest.date)}, ${formatDate(wettest.date)} (${wettest.rainfall.toFixed(0)} mm). ${meaning}`
           : meaning
@@ -4245,11 +4561,11 @@
     points.push({
       icon: 'fa-triangle-exclamation',
       tone: hazards.length ? 'amber' : 'green',
-      headline: hazards.length ? `${plural(hazards.length, 'verified hazard')} still open` : 'No open verified hazards',
+      headline: (hazards.length ? `${plural(hazards.length, 'verified hazard')} ${live ? 'still open' : `open on ${asOfText}`}` : `No open verified hazards${live ? '' : ` on ${asOfText}`}`),
       text: (hazards.length
-        ? 'Confirmed problems on the trails that have not been resolved yet.'
-        : 'Every confirmed problem has been resolved.')
-        + (pendingHazards().length ? ` ${plural(pendingHazards().length, 'more report')} ${pendingHazards().length === 1 ? 'is' : 'are'} waiting for review.` : '')
+        ? `Confirmed problems on the trails that ${live ? 'have not been resolved yet' : 'were not resolved yet then'}.`
+        : `Every confirmed problem ${live ? 'has been' : 'had been'} resolved.`)
+        + (pendingHazards().length ? ` ${plural(pendingHazards().length, 'more report')} ${live ? (pendingHazards().length === 1 ? 'is' : 'are') : (pendingHazards().length === 1 ? 'was' : 'were')} waiting for review.` : '')
     });
 
     if (trails.length) {
@@ -4288,9 +4604,23 @@
     points.push({
       icon: 'fa-shield-halved',
       tone: levelKey === 'high' ? 'red' : levelKey === 'moderate' ? 'amber' : 'green',
-      headline: `Today's risk: ${bucketLabel(today.bucket)} (${today.score} out of 100)`,
+      headline: `${live ? "Today's risk" : `Risk on ${shortDate(horizonStartMs())}`}: ${bucketLabel(today.bucket)} (${today.score} out of 100)`,
       text: levelMeaning[levelKey]
     });
+
+    // A past period: how the forecast compared with what happened.
+    if (!live) {
+      const outcome = pastOutcome();
+      const likely = hazardLikelihoods().rows.filter((row) => row.likelihood >= 50);
+      const turnedUp = likely.filter((row) => row.actual > 0).length;
+      points.push({
+        icon: 'fa-clipboard-check',
+        tone: 'blue',
+        headline: `What happened in ${horizonLabel()}${horizonHappened() ? '' : ' (so far)'}`,
+        text: `${plural(outcome.reports, 'hazard report')}, ${plural(outcome.emergencies, 'emergency', 'emergencies')} and ${outcome.hikes.toLocaleString()} hikes.`
+          + (likely.length ? ` ${turnedUp} of the ${plural(likely.length, 'hazard type')} rated 50% or more ${turnedUp === 1 ? 'was' : 'were'} reported.` : '')
+      });
+    }
 
     insights.innerHTML = points.map((point) => `
       <li>
@@ -4306,7 +4636,7 @@
       plural(hikers().length, 'hiker'),
       plural((state.advisories || []).length, 'advisory', 'advisories'),
       plural((state.emergencies || []).length, 'emergency alert'),
-      forecast.length ? `${forecast.length}-day weather forecast` : 'weather forecast (unavailable)'
+      forecast.length ? (live ? `${forecast.length}-day weather forecast` : `${forecast.length} days of recorded weather`) : 'weather forecast (unavailable)'
     ];
     const scoreParts = [
       ['Rain forecast', RISK_MODEL.rainfallMaxPoints],
@@ -4331,8 +4661,10 @@
         <span class="high">${RISK_MODEL.highThreshold}+ High</span>
       </div>
       <p class="explain-note">
-        Hazard chances come from how often each problem was reported in the last ${plural(span, 'day')}.
-        Each recommendation shows the number that caused it. The list updates when you click Refresh analysis, or on its own every 7 days.
+        ${live
+    ? `Standing at now (${escapeHtml(modelPeriod().label.toLowerCase())}): hazard chances come from how often each problem was reported in the last ${plural(span, 'day')}.`
+    : `Standing at ${escapeHtml(asOfText)}, the end of ${escapeHtml(modelPeriod().name)}: only hazards, emergencies and closures as they were then, the ${plural(span, 'day')} of reports before it, and the rain recorded in ${escapeHtml(horizonLabel())}. Each panel shows what actually happened in those days beside its prediction.`}
+        Each recommendation shows the number that caused it. ${live ? 'The list updates when you click Refresh analysis, or on its own every 7 days.' : ''}
       </p>
     `;
   };
@@ -4359,12 +4691,30 @@
   const sourcesReady = () => RECORD_SOURCES.every((key) => state[key] !== null);
   const publishedAt = () => toDate(published.record?.updatedAt) || (published.record?.date ? new Date(`${published.record.date}T00:00:00+08:00`) : null);
   const actionsSignature = (actions) => JSON.stringify((actions || []).map(({ title, meta, priority, kind }) => ({ title, meta, priority, kind })));
+  // The published analysis is always the current month's, whatever the
+  // filter shows (a past period's is rebuilt, never published).
+  const liveRecommendations = () => withModelPeriod(currentMonthPeriod(), buildRecommendations);
   const hasNewData = () => sourcesReady() && published.record
-    && actionsSignature(buildRecommendations()) !== actionsSignature(published.record.actions);
+    && actionsSignature(liveRecommendations()) !== actionsSignature(published.record.actions);
 
   const renderAnalysisBar = () => {
     const status = document.getElementById('analysisStatus');
     const button = document.getElementById('refreshAnalysisBtn');
+    // Which moment each section stands at, beside its heading.
+    ['predictiveAsOf', 'prescriptiveAsOf'].forEach((id) => {
+      const badge = document.getElementById(id);
+      if (!badge) return;
+      badge.textContent = isLive()
+        ? `${modelPeriod().label} · as of now`
+        : `${modelPeriod().name} · as of ${shortDate(asOfMs())}, ${manilaDayKey(asOfMs()).slice(0, 4)}`;
+      badge.classList.toggle('is-past', !isLive());
+    });
+    if (!isLive()) {
+      button.disabled = true;
+      button.title = 'Refresh analysis works on the current period';
+      status.innerHTML = `Recommendations rebuilt from the data as of <strong>${escapeHtml(shortDate(asOfMs()))}, ${manilaDayKey(asOfMs()).slice(0, 4)}</strong> (${escapeHtml(modelPeriod().name)}), not published. Pick This month for the live analysis.`;
+      return;
+    }
     button.disabled = refreshing || !sourcesReady();
     button.classList.toggle('is-busy', refreshing);
     const label = refreshing ? 'Refreshing analysis...' : 'Refresh analysis';
@@ -4392,7 +4742,7 @@
      that finds nothing new publishes nothing, so no notification goes out. */
   const refreshAnalysis = async ({ auto = false } = {}) => {
     if (refreshing || !sourcesReady()) return;
-    const actions = buildRecommendations();
+    const actions = liveRecommendations();
     if (!auto && published.record && actionsSignature(actions) === actionsSignature(published.record.actions)) {
       document.getElementById('analysisStatus').innerHTML =
         `No changes since the last analysis (${escapeHtml(formatPortalDateTime(publishedAt()))}). Nothing new to publish.`;
@@ -4402,7 +4752,7 @@
     refreshing = true;
     renderAnalysisBar();
     const date = manilaDateKey();
-    const today = dailyRisk()[0];
+    const today = withModelPeriod(currentMonthPeriod(), dailyRisk)[0];
     const countOf = (priority) => actions.filter((action) => action.priority === priority).length;
     const record = {
       date,
@@ -4600,8 +4950,236 @@
     renderAll();
   };
 
-  /* The month filter redraws the descriptive panel only — the predictive and
-     prescriptive models always run on their own fixed windows. It offers
+  /* Recorded rain for a past period (see modelWeather): the 3 days before
+     its forecast days and the 7 days themselves. Recent dates come from the
+     forecast service (its last 3 months, plus any days still ahead); older
+     ones from the Open-Meteo archive. Loaded once per period. */
+  const addDays = (key, days) => new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)) + days)).toISOString().slice(0, 10);
+  const loadPastWeather = async (p) => {
+    const key = weatherKey(p);
+    if (p.current || pastWeather.has(key)) return;
+    pastWeather.set(key, { forecast: null, pastRain: null, error: false, recorded: true });
+    const lastDay = manilaDayKey(p.end.getTime() - 1);
+    const start = addDays(lastDay, -2);
+    const end = addDays(lastDay, 7);
+    const today = manilaDayKey(Date.now());
+    const recent = start >= addDays(today, -90);
+    const url = recent
+      ? `https://api.open-meteo.com/v1/forecast?latitude=${MAKILING.latitude}&longitude=${MAKILING.longitude}&daily=precipitation_sum,weather_code&start_date=${start}&end_date=${end}&timezone=Asia%2FManila`
+      : `https://archive-api.open-meteo.com/v1/archive?latitude=${MAKILING.latitude}&longitude=${MAKILING.longitude}&daily=precipitation_sum,weather_code&start_date=${start}&end_date=${end}&timezone=Asia%2FManila`;
+    try {
+      // Recorded weather does not change, so an old saved copy is fine.
+      const { data } = await fetchWeather(url, { maxAgeMs: recent ? 30 * 60 * 1000 : 30 * DAY_MS });
+      const daily = data?.daily;
+      if (!daily?.time?.length) throw new Error('No daily weather in the response');
+      const days = daily.time.map((time, index) => ({
+        date: new Date(`${time}T00:00:00`),
+        rainfall: Number(daily.precipitation_sum?.[index] ?? 0) || 0,
+        probability: null,
+        code: Number(daily.weather_code?.[index] ?? 0) || 0,
+        future: time > today
+      }));
+      pastWeather.set(key, {
+        pastRain: days.filter((day, index) => daily.time[index] <= lastDay),
+        forecast: days.filter((day, index) => daily.time[index] > lastDay).slice(0, 7),
+        error: false,
+        recorded: true
+      });
+    } catch (error) {
+      console.error(`Failed to load the weather for ${p.name}:`, error);
+      pastWeather.set(key, { forecast: [], pastRain: [], error: true, recorded: true });
+    }
+    if (weatherKey(period) === key) renderAll();
+  };
+
+  /* ---------------- Export: the whole page as one report ----------------
+     Every panel of Descriptive, Predictive and Prescriptive for the selected
+     period, as export-table.js sections: a heading and table each in the
+     PDF and Word file (charts beside them), one sheet each in Excel, all
+     under the City Administrator letterhead. Figures come from the same
+     functions the panels draw from, or straight from the panels themselves,
+     so the file says exactly what the page shows. */
+  const textOf = (element) => normalizeText(element?.textContent || '').replace(/\s+/g, ' ').trim();
+  const tipLines = (element) => (element?.dataset?.tip ? element.dataset.tip.split('\n').filter(Boolean).join(' · ') : '');
+  // "Label / value" rows of a card (.row: first span, then the value).
+  const cardRows = (root) => [...(root?.querySelectorAll('.row') || [])].map((row) => {
+    const parts = [...row.children];
+    return [textOf(parts[0]), textOf(parts[parts.length - 1]), tipLines(row)];
+  });
+  const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '—');
+
+  const analyticsReport = () => {
+    const p = period;
+    const asOfText = `${shortDate(asOfMs())}, ${manilaDayKey(asOfMs()).slice(0, 4)}`;
+    const standing = isLive() ? 'as of now' : `as of ${asOfText}`;
+    const sections = [];
+    // Sheet names say which analytics each is ("Desc - Overview"), within
+    // Excel's 31 characters.
+    const SHEET_PREFIX = { Descriptive: 'Desc', Predictive: 'Pred', Prescriptive: 'Presc' };
+    const add = (group, title, sheet, section) => sections.push({ title: `${group} · ${title}`, sheet: `${SHEET_PREFIX[group]} - ${sheet}`, ...section });
+
+    /* ---- Descriptive: what happened in the period ---- */
+    add('Descriptive', 'Overview (Mount Makiling)', 'Overview', {
+      headers: ['Measure', 'Value', 'Details'],
+      rows: [...document.querySelectorAll('.cards-row .card')].map((card) => [textOf(card.querySelector('.label')), textOf(card.querySelector('.value')), textOf(card.querySelector('.hint'))]),
+      note: `Overview cards ${standing}.`
+    });
+    add('Descriptive', `User Engagement (${p.label})`, 'Engagement', {
+      headers: ['Measure', 'Value', 'Details'],
+      rows: [...document.querySelectorAll('[data-engagement-kpis] .kpi')].map((kpi) => [textOf(kpi.querySelector('.kpi-label')), textOf(kpi.querySelector('.kpi-value')), textOf(kpi.querySelector('.kpi-delta'))])
+    });
+    const engagement = state.users === null ? null : summarizeDescriptiveEngagement(hikers(), state.trails || [], { sessions: state.hikeSessions, range: p, knownTrails: state.allTrails });
+    if (engagement) {
+      const userTrailTotal = engagement.trailRows.reduce((sum, row) => sum + row.users, 0);
+      add('Descriptive', `Users per Trail (${p.label})`, 'Users per Trail', {
+        headers: ['Trail', 'Hikers', 'Share', 'Listed in the app'],
+        rows: engagement.trailRows.map((row) => [row.name, row.users, pct(row.users, userTrailTotal), row.listed ? 'Yes' : 'No']),
+        note: 'Each hiker counts once per trail, even after repeat visits.',
+        chart: { type: 'bar', title: 'Hikers per trail', items: engagement.trailRows.map((row) => ({ label: row.name, value: row.users })) }
+      });
+      add('Descriptive', `Session Duration & Engagement (${p.label})`, 'Session Duration', {
+        headers: ['Measure', 'Value'],
+        rows: [
+          ...cardRows(document.querySelector('[data-engagement-duration]')).map(([label, value]) => [label, value]),
+          ['Hikes in the period', engagement.hikes],
+          ['Completed', engagement.completed], ['Partial', engagement.partial], ['Ended early', engagement.ended],
+          ['Average duration', formatEngagementDuration(engagement.averageMinutes)]
+        ],
+        chart: { type: 'donut', title: 'Hike results', centerLabel: 'Hikes', items: [
+          { label: 'Completed', value: engagement.completed, color: '#2f8f4e' },
+          { label: 'Partial', value: engagement.partial, color: '#e5a823' },
+          { label: 'Ended early', value: engagement.ended, color: '#c8402f' }
+        ] }
+      });
+    }
+    if (state.hazards !== null) {
+      const data = describe();
+      add('Descriptive', `Confirmed Hazard Types (${p.label})`, 'Hazard Types', {
+        headers: ['Hazard type', 'Confirmed reports', 'Share'],
+        rows: data.byType.map((row) => [row.label, row.count, pct(row.count, data.verified.length)]),
+        note: 'Verified + Resolved reports; pending and rejected ones are left out.',
+        chart: { type: 'bar', title: 'Confirmed reports by type', items: data.byType.slice(0, 8).map((row) => ({ label: row.label, value: row.count })) }
+      });
+      const statusColor = { pending: '#e5a823', verified: '#2a63b5', resolved: '#2f8f4e', rejected: '#c8402f' };
+      add('Descriptive', `Report Status Breakdown (${p.label})`, 'Report Status', {
+        headers: ['Status', 'Reports', 'Share'],
+        rows: data.byStatus.map((row) => [capitalise(row.label), row.count, pct(row.count, data.submitted.length)]),
+        chart: { type: 'donut', title: 'Reports by status', centerLabel: 'Reports', items: data.byStatus.map((row) => ({ label: capitalise(row.label), value: row.count, color: statusColor[row.label] || '#8a948c' })) }
+      });
+      add('Descriptive', `Confirmed Hazards per Trail (${p.label})`, 'Hazards per Trail', {
+        headers: ['Trail', 'Confirmed reports', 'Share'],
+        rows: data.byTrail.map((row) => [row.label, row.count, pct(row.count, data.verified.length)])
+      });
+    }
+    const activityCard = document.getElementById('descAdvisories')?.closest('.small-card');
+    add('Descriptive', 'Activity and Current Status', 'Activity', {
+      headers: ['Measure', 'Value', 'Details'],
+      rows: cardRows(activityCard),
+      note: textOf(document.getElementById('descriptiveSummary'))
+    });
+
+    /* ---- Predictive: the 7 days after the as-of moment ---- */
+    const risk = dailyRisk();
+    add('Predictive', `Risk Forecast (${horizonLabel()})`, 'Risk Forecast', {
+      headers: ['Day', 'Score (0-100)', 'Level', isLive() ? 'Rain forecast (mm)' : 'Rain recorded (mm)', 'Rain points', 'Soaked-ground points', 'Busy day', ...(isLive() ? [] : ['Hazard reports that day'])],
+      rows: risk.map((day) => {
+        const reported = isLive() ? [] : [genuineReports().filter((report) => manilaDayKey(reportDate(report)?.getTime() ?? 0) === manilaDayKey(day.date.getTime() + 12 * 60 * 60 * 1000)).length];
+        return [`${formatDay(day.date)}, ${formatDate(day.date)}`, day.score, bucketLabel(day.bucket), day.rainfall === null ? '—' : day.rainfall.toFixed(1),
+          Math.round(day.rainfallPoints), Math.round(day.saturationPoints), day.busy ? 'Yes' : 'No', ...reported];
+      }),
+      note: textOf(document.getElementById('riskForecastNote')),
+      chart: { type: 'bar', title: 'Risk score per day', items: risk.map((day) => ({ label: formatDay(day.date), value: day.score })) }
+    });
+    add('Predictive', `Weather Impact (${horizonLabel()})`, 'Weather Impact', {
+      headers: ['Measure', 'Value', 'Details'],
+      rows: cardRows(document.getElementById('weatherProbability')?.closest('.sub-card'))
+    });
+    if (state.trails !== null && state.users !== null) {
+      const usage = predictTrailUsage({ trails: state.trails, users: hikers(), sessions: state.hikeSessions, knownTrails: state.allTrails, now: asOfDate(), past: !isLive(), hikes: allDatedHikes() });
+      add('Predictive', `Trail Usage Prediction (${horizonLabel()})`, 'Trail Usage', {
+        headers: ['Trail', 'Estimated hikes', 'Method', 'Same 2 weeks a year earlier', 'Recent rate (per 7 days)', ...(isLive() ? [] : ['Actual hikes'])],
+        rows: usage.rows.map((row) => [row.name, row.estimate === null ? 'No data' : Number(row.estimate.toFixed(1)), row.method === 'seasonal' ? 'Seasonal' : 'Recent average',
+          row.method === 'seasonal' ? row.lastYear : '—', row.recentRate === null ? '—' : Number(row.recentRate.toFixed(1)), ...(isLive() ? [] : [row.actual])]),
+        note: textOf(document.getElementById('trailUsageNote')),
+        chart: { type: 'bar', title: 'Estimated hikes per trail', items: usage.rows.map((row) => ({ label: row.name, value: Math.round(row.estimate || 0) })) }
+      });
+    }
+    if (state.hazards !== null) {
+      const likely = hazardLikelihoods();
+      add('Predictive', `Hazard Likelihood (${horizonLabel()})`, 'Hazard Likelihood', {
+        headers: ['Hazard type', 'Chance of a report', 'Recent reports', 'Per week, same weeks earlier years', 'Per week, long-run', 'Rain-driven', ...(likely.checked ? ['Actually reported'] : [])],
+        rows: likely.rows.map((row) => [row.type, `${row.likelihood}%`, row.count,
+          row.readings.seasonal === null ? '—' : Number((row.readings.seasonal * 7).toFixed(2)), Number((row.readings.longRun * 7).toFixed(2)),
+          row.rainDriven ? 'Yes' : 'No', ...(likely.checked ? [row.actual] : [])]),
+        note: `Chance of at least one report in ${horizonPhrase()}, from ${likely.history.length} reports over ${likely.span} days.`,
+        chart: { type: 'bar', title: 'Chance of a report (%)', items: likely.rows.slice(0, 8).map((row) => ({ label: row.type, value: row.likelihood })) }
+      });
+    }
+
+    /* ---- Prescriptive: what to do ---- */
+    const record = isLive() ? published.record : pastAnalysis();
+    const actions = Array.isArray(record?.actions) ? record.actions : [];
+    const done = isLive() ? readPlanDone() : new Set();
+    add('Prescriptive', 'Recommended Actions', 'Actions', {
+      headers: ['Priority', 'Type', 'Action', 'Why (finding)', 'Owner', ...(isLive() ? ['Done'] : [])],
+      rows: actions.map((action) => [PRIORITY_LABEL[action.priority] || 'Low', ACTION_KIND_LABEL[action.kind] || 'Action', action.title, action.meta,
+        ACTION_OWNERS[action.kind]?.owner || '', ...(isLive() ? [done.has(planItemId(action)) ? 'Yes' : 'No'] : [])]),
+      note: isLive()
+        ? (publishedAt() ? `Published analysis of ${formatPortalDateTime(publishedAt())}.` : 'No analysis published yet.')
+        : `Rebuilt from the data as of ${asOfText} (not published).`
+    });
+    add('Prescriptive', `Trail-Specific Risk (${horizonLabel()})`, 'Trail Risk', {
+      headers: ['Trail', 'Risk', 'Details'],
+      rows: [...document.querySelectorAll('#trailRiskList .row')].map((row) => [
+        textOf(row.firstElementChild?.firstChild) || textOf(row.firstElementChild), textOf(row.querySelector('.tag')), tipLines(row)
+      ])
+    });
+    add('Prescriptive', 'Prescriptive Summary', 'Summary', {
+      headers: ['Priority', 'Actions', ...(isLive() ? ['Done'] : [])],
+      rows: ['high', 'med', 'low'].map((priority) => {
+        const mine = actions.filter((action) => action.priority === priority);
+        return [PRIORITY_LABEL[priority], mine.length, ...(isLive() ? [mine.filter((action) => done.has(planItemId(action))).length] : [])];
+      }),
+      note: textOf(document.getElementById('actionsSummaryWhen')),
+      chart: { type: 'donut', title: 'Actions by priority', centerLabel: 'Actions', items: [
+        { label: 'High', value: actions.filter((a) => a.priority === 'high').length, color: '#c8402f' },
+        { label: 'Medium', value: actions.filter((a) => a.priority === 'med').length, color: '#c9821f' },
+        { label: 'Low', value: actions.filter((a) => a.priority === 'low').length, color: '#2f8f4e' }
+      ] }
+    });
+    add('Prescriptive', 'Key Predictive Insights', 'Insights', {
+      headers: ['Insight', 'What it means'],
+      rows: [...document.querySelectorAll('#keyInsightsText li')].map((item) => {
+        const headline = textOf(item.querySelector('strong'));
+        return [headline, textOf(item).replace(headline, '').trim()];
+      })
+    });
+    const explain = document.getElementById('modelInputsText');
+    add('Prescriptive', 'Why These Recommendations', 'Method', {
+      headers: ['Part', 'Detail'],
+      rows: [
+        ...[...(explain?.querySelectorAll('.explain-chips span') || [])].map((chip) => ['Data looked at', textOf(chip)]),
+        ...[...(explain?.querySelectorAll('.explain-points li') || [])].map((item) => ['Risk score part', [...item.children].map(textOf).join(': ')]),
+        ...[...(explain?.querySelectorAll('.explain-levels span') || [])].map((level) => ['Risk level', textOf(level)])
+      ],
+      note: textOf(explain?.querySelector('.explain-note'))
+    });
+
+    return {
+      title: `Analytics Report — ${p.name} (${p.label}, ${standing})`,
+      filename: `peakpath-analytics-${p.kind === 'year' ? p.year : `${p.year}-${String(p.month).padStart(2, '0')}`}`,
+      sections
+    };
+  };
+
+  document.getElementById('analyticsExportBtn').addEventListener('click', (event) => {
+    event.stopPropagation();
+    openExportMenu(event.currentTarget, { formats: ['pdf', 'excel', 'word'], getTable: analyticsReport });
+  });
+
+  /* The period filter drives the whole page: the descriptive panel shows
+     what happened in the period, and the predictive and prescriptive models
+     stand at its end (now for the current one; see Model period). It offers
      "This month" and every month of each year from the first record (hikes,
      accounts, reports) to now; future months are greyed out. */
   const periodButton = document.getElementById('periodFilterBtn');
@@ -4678,7 +5256,8 @@
     periodButton.title = `Filter by month or year · showing ${period.name}`;
     setPeriodMenuOpen(false);
     periodButton.focus();
-    renderDescriptive();
+    loadPastWeather(period);
+    renderAll();
   });
   document.addEventListener('click', (event) => {
     if (!periodMenu.hidden && !event.target.closest('.period-filter')) setPeriodMenuOpen(false);

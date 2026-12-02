@@ -18,7 +18,8 @@
 // instead of headers/rows:
 //   { title, filename, sections: [{ title, headers, rows, note? }] }
 // The PDF then has one heading and table per section, one after another;
-// the Excel workbook has one sheet per section.
+// the Excel workbook has one sheet per section (named by section.sheet when
+// given, else its title).
 //
 // A section that is a chart on the page can carry it, drawn beside its table
 // (to the right in the PDF, next to the table on its Excel sheet):
@@ -481,7 +482,8 @@ async function saveExcel(table) {
 // One table as a worksheet, under the letterhead. The letterhead and the
 // header row stay in view while scrolling.
 function addSheet(book, table, letterheadId) {
-  const sheet = book.addWorksheet(sheetName(book, table.title), {
+  // A section can name its own sheet (Excel allows 31 characters).
+  const sheet = book.addWorksheet(sheetName(book, table.sheet || table.title), {
     views: [{ state: 'frozen', ySplit: LETTERHEAD_ROWS + 1 }]
   });
   addExcelLetterhead(sheet, letterheadId);
